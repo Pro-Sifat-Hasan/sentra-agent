@@ -1,0 +1,102 @@
+audio:
+  sample_rate_hz: 16000
+  channels: 1
+  dtype: int16
+
+stt:
+  model_size: base
+  device: cpu
+  compute_type: int8
+  language: en
+  no_speech_prob: 0.2
+  provider: deepgram
+
+deepgram:
+  api_key: "<YOUR_DEEPGRAM_API_KEY>"
+  model: nova-2
+  language: en-US
+  interim_results: true
+  punctuate: true
+  smart_format: true
+  profanity_filter: false
+  endpointing: null
+
+openai:
+  api_key_env: OPENAI_API_KEY
+  api_key: "<YOUR_OPENAI_API_KEY>"
+  model: gpt-4o-mini
+  temperature: 0.3
+  max_tokens: 512
+
+llm:
+  provider: openai
+  max_tokens: 512
+
+piper:
+  server_url: http://localhost:5002
+  voice: en_US-amy-medium
+  speaker_id: null
+
+modes:
+  mode: coach
+  strict_focus_enabled: false
+  strict_focus_blacklist:
+    - valorant.exe
+    - fortnite.exe
+    - steam.exe
+
+privacy:
+  screen_awareness_enabled: true
+  camera_awareness_enabled: true
+
+screen:
+  enabled: true
+  default_monitor: 1
+  max_width: 1280
+  max_height: 720
+
+social:
+  enabled: true
+  monitor_on_turns: true
+  window_minutes: 10
+  reels_nudge_threshold: 4
+  cooldown_minutes: 15
+  reels_keywords:
+    - instagram
+    - facebook
+    - tiktok
+    - youtube shorts
+    - shorts
+    - reels
+
+camera:
+  enabled: true
+  device_index: 0
+  min_face_size: 60
+  smile_threshold: 0.2
+
+permissions:
+  require_confirmation_tools:
+    - close_app
+    - run_script
+    - delete_file
+    - change_system_setting
+
+vad:
+  confidence: 0.45
+  start_secs: 0.08
+  stop_secs: 0.3
+  min_volume: 0.08
+  user_turn_stop_timeout: 0.6
+
+apps:
+  open_app:
+    chrome:
+      command: "C:/Program Files/Google/Chrome/Application/chrome.exe"
+      args: []
+    edge:
+      command: "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe"
+      args: []
+    # Add other apps as needed
+
+    # ... rest of the configuration omitted for brevity ...
