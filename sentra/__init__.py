@@ -1,3 +1,8 @@
 __all__ = [
-    "app",
+    "core",
+    "desktop",
+    "legacy",
+    "providers",
+    "transport",
+    "voice",
 ]

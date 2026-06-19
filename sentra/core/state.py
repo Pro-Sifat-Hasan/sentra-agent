@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from sentra.social import SocialUsageTracker
+from sentra.core.social import SocialUsageTracker
 
 
 @dataclass

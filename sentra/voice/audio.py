@@ -9,7 +9,7 @@ import numpy as np
 import sounddevice as sd
 import soundfile as sf
 
-from sentra.config import AudioConfig
+from sentra.core.config import AudioConfig
 
 
 class AudioRecorder:
@@ -20,7 +20,7 @@ class AudioRecorder:
         frames: list[np.ndarray] = []
         q: queue.Queue[np.ndarray] = queue.Queue()
 
-        def callback(indata, _frames, _time, status):  # type: ignore[override]
+        def callback(indata, _frames, _time, status):
             if status:
                 return
             q.put(indata.copy())

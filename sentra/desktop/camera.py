@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from typing import Optional
 
 import cv2
+import cv2.data
 
 
 @dataclass

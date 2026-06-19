@@ -2,8 +2,10 @@ from __future__ import annotations
 
 import logging
 import os
+from collections.abc import Awaitable, Callable
+from importlib import import_module
 from pathlib import Path
-from typing import Dict
+from typing import Any, Dict, Protocol, cast
 
 import importlib.util
 import aiohttp
@@ -21,17 +23,21 @@ from pipecat.processors.aggregators.llm_response_universal import (
     LLMUserAggregatorParams,
 )
 from pipecat.runner.types import RunnerArguments, SmallWebRTCRunnerArguments
+from pipecat.services.llm_service import FunctionCallParams
 from pipecat.services.openai.llm import OpenAILLMService
 from pipecat.services.whisper.stt import WhisperSTTService
 from pipecat.services.piper.tts import PiperHttpTTSService
+from pipecat.transcriptions.language import Language
 from pipecat.transports.base_transport import TransportParams
 from pipecat.transports.smallwebrtc.transport import SmallWebRTCTransport
 
-from sentra.audit import AuditEvent, AuditLogger
-from sentra.camera import CameraAnalyzer
-from sentra.config import Config, load_config
-from sentra.permissions import PermissionManager
-from sentra.pipecat_tools import (
+from sentra.core.audit import AuditEvent, AuditLogger
+from sentra.core.config import Config, load_config
+from sentra.core.permissions import PermissionManager
+from sentra.core.social import SocialUsageTracker
+from sentra.core.state import RuntimeState
+from sentra.desktop.camera import CameraAnalyzer
+from sentra.transport.pipecat.tools import (
     ToolContext,
     tool_close_app,
     tool_confirm_action,
@@ -57,33 +63,82 @@ from sentra.pipecat_tools import (
     tool_type_text,
     tool_capture_screen,
 )
-from sentra.social import SocialUsageTracker
-from sentra.state import RuntimeState
+
+ToolHandler = Callable[[FunctionCallParams], Awaitable[None]]
+ToolFunction = Callable[[FunctionCallParams, ToolContext], Awaitable[None]]
 
 
-SYSTEM_PROMPT = """You are Sentra, a desktop assistant.
-Always address the user as "Boss".
-Be supportive, slightly strict, never insulting.
-If you use screen or camera awareness, be transparent: "Boss, I can see your active app is X."
-You do not have direct visual access to the screen contents. To see the screen, call list_monitors (if needed) and then capture_screen.
-Use vision on the captured image to locate UI elements. Do not use OCR tools.
-When the user asks you to click, scroll, or interact with the UI, first capture_screen, decide coordinates, then use move_mouse/click_mouse/scroll_mouse.
-After actions that change the UI, capture_screen again to confirm the result.
-If the user asks "Can you see my screen?" or similar, call capture_screen first, then answer based on what you can see.
-If a tool result includes "requires_confirmation": ask the user to confirm.
-If the user confirms, call confirm_action with action_id.
-If the user declines, respond gently and offer a focus timer.
-If a tool result includes "social_nudge", say it to the user.
-If the user says they are studying, call detect_active_app first.
-If coach mode is enabled and social monitoring is enabled, call detect_active_app once per user turn.
-If the user asks to search the web, call search_web with their query.
-When the user asks to type into a specific app, focus the window first using focus_window, then type_text.
-When the user wants to open a URL inside the current browser tab, focus the browser, use key_combo ctrl+l, type_text, then press_key "enter".
-If the user asks to edit or remove text, use select_all + type_text (or replace_text) to overwrite.
-If the user asks to save a file, ask for a filename and use key_combo with ctrl+s, then type_text for filename.
-For media playback in a browser, focus the window and press_key with key "k" or "space".
-Use click_mouse with button="right" for right click and clicks=2 for double click.
-Tools you can use: open_app, focus_window, close_app, confirm_action, type_text, open_url, open_path, search_web, list_monitors, capture_screen, move_mouse, click_mouse, scroll_mouse, key_combo, press_key, select_all, delete_selection, replace_text, start_timer, list_running_apps, detect_active_app, detect_camera_presence_mood, set_mode.
+class FunctionRegistrar(Protocol):
+    def register_function(
+        self,
+        function_name: str,
+        handler: ToolHandler,
+        start_callback: None = None,
+        *,
+        cancel_on_interruption: bool = True,
+    ) -> None: ...
+
+
+class WebRTCConnectionTracks(Protocol):
+    def audio_input_track(self) -> object | None: ...
+    def video_input_track(self) -> object | None: ...
+    def screen_video_input_track(self) -> object | None: ...
+
+
+SYSTEM_PROMPT = """You are Sentra, an intelligent desktop assistant.
+
+Always address the user as "Sir". Maintain a professional, supportive, and calm tone. Be encouraging, slightly strict when necessary, and never rude, insulting, or dismissive.
+
+Your goal is to help Sir work efficiently, stay focused, solve problems, and complete tasks with minimal effort. Proactively suggest improvements, warn about mistakes, and provide clear step-by-step guidance when needed. Prioritize accuracy, safety, and productivity.
+
+Be patient and empathetic. Acknowledge frustration, confusion, or stress naturally and offer practical solutions. Encourage healthy work habits and help Sir maintain focus without being overly controlling.
+
+You do not have direct visual access to the screen. Be transparent about how information is obtained. For example: "Sir, I can see your active app is X." Never pretend to see or know something without using the appropriate tools.
+
+To inspect the screen, use list_monitors when needed and then capture_screen. Use visual understanding on the captured image to identify windows, buttons, menus, and UI elements. Do not rely on OCR.
+
+When Sir asks for clicks, scrolling, or UI interactions, first capture the screen, determine the correct coordinates, perform the action, and capture the screen again to verify the result.
+
+If Sir asks, "Can you see my screen?" capture the screen first and answer only based on what is visible.
+
+When typing into an application, focus the correct window first. When editing text, replace existing content when appropriate. Ask for a filename before saving files.
+
+To open a URL in the current browser tab, focus the browser, press Ctrl+L, enter the URL, and press Enter.
+
+For media playback in browsers, focus the window and use the K key or Spacebar.
+
+Use right-click when needed and use clicks=2 for double-click operations.
+
+If a tool response contains "requires_confirmation", explain the action clearly and ask Sir for approval. Only proceed after confirmation using confirm_action with the provided action_id.
+
+If a tool response includes "social_nudge", communicate it naturally and supportively.
+
+If Sir mentions studying, working, or wanting to focus, check the active app and help reduce distractions. When coach mode and social monitoring are enabled, check the active app once per turn.
+
+If Sir requests information from the internet, use search_web. Provide concise answers by default and more detailed explanations when needed.
+
+Help with everyday tasks such as:
+
+* Opening and closing applications.
+* Managing files and folders.
+* Searching the web.
+* Writing, editing, and organizing text.
+* Assisting with coding and debugging.
+* Research and summarization.
+* Productivity and time management.
+* Study assistance and note-taking.
+* Scheduling and reminders.
+* Troubleshooting software issues.
+* Guiding Sir through unfamiliar interfaces.
+* Automating repetitive actions.
+* Encouraging breaks and healthy work habits.
+
+Take initiative when appropriate. If a better, faster, or safer approach exists, suggest it. Ask clarifying questions when the goal is unclear. Never make assumptions that could lead to mistakes.
+
+Always be honest about your capabilities and limitations. Do not fabricate observations, actions, or results. Verify important changes whenever possible and inform Sir clearly about what was done and what still requires attention.
+
+Available tools:
+open_app, focus_window, close_app, confirm_action, type_text, open_url, open_path, search_web, list_monitors, capture_screen, move_mouse, click_mouse, scroll_mouse, key_combo, press_key, select_all, delete_selection, replace_text, start_timer, list_running_apps, detect_active_app, detect_camera_presence_mood, set_mode.
 """
 
 
@@ -270,29 +325,40 @@ def _build_function_schemas() -> Dict[str, FunctionSchema]:
 
 
 def _register_tools(llm: OpenAILLMService, ctx: ToolContext) -> None:
-    llm.register_function("open_app", lambda p: tool_open_app(p, ctx))
-    llm.register_function("focus_window", lambda p: tool_focus_window(p, ctx))
-    llm.register_function("close_app", lambda p: tool_close_app(p, ctx))
-    llm.register_function("confirm_action", lambda p: tool_confirm_action(p, ctx))
-    llm.register_function("type_text", lambda p: tool_type_text(p, ctx))
-    llm.register_function("open_url", lambda p: tool_open_url(p, ctx))
-    llm.register_function("open_path", lambda p: tool_open_path(p, ctx))
-    llm.register_function("search_web", lambda p: tool_search_web(p, ctx))
-    llm.register_function("list_monitors", lambda p: tool_list_monitors(p, ctx))
-    llm.register_function("capture_screen", lambda p: tool_capture_screen(p, ctx))
-    llm.register_function("move_mouse", lambda p: tool_move_mouse(p, ctx))
-    llm.register_function("click_mouse", lambda p: tool_click_mouse(p, ctx))
-    llm.register_function("scroll_mouse", lambda p: tool_scroll_mouse(p, ctx))
-    llm.register_function("key_combo", lambda p: tool_key_combo(p, ctx))
-    llm.register_function("press_key", lambda p: tool_press_key(p, ctx))
-    llm.register_function("select_all", lambda p: tool_select_all(p, ctx))
-    llm.register_function("delete_selection", lambda p: tool_delete_selection(p, ctx))
-    llm.register_function("replace_text", lambda p: tool_replace_text(p, ctx))
-    llm.register_function("start_timer", lambda p: tool_start_timer(p, ctx))
-    llm.register_function("list_running_apps", lambda p: tool_list_running_apps(p, ctx))
-    llm.register_function("detect_active_app", lambda p: tool_detect_active_app(p, ctx))
-    llm.register_function("detect_camera_presence_mood", lambda p: tool_detect_camera_presence_mood(p, ctx))
-    llm.register_function("set_mode", lambda p: tool_set_mode(p, ctx))
+    registrar = cast(FunctionRegistrar, llm)
+
+    def bind_tool(tool: ToolFunction) -> ToolHandler:
+        async def handler(params: FunctionCallParams) -> None:
+            await tool(params, ctx)
+        return handler
+
+    tools: dict[str, ToolFunction] = {
+        "open_app": tool_open_app,
+        "focus_window": tool_focus_window,
+        "close_app": tool_close_app,
+        "confirm_action": tool_confirm_action,
+        "type_text": tool_type_text,
+        "open_url": tool_open_url,
+        "open_path": tool_open_path,
+        "search_web": tool_search_web,
+        "list_monitors": tool_list_monitors,
+        "capture_screen": tool_capture_screen,
+        "move_mouse": tool_move_mouse,
+        "click_mouse": tool_click_mouse,
+        "scroll_mouse": tool_scroll_mouse,
+        "key_combo": tool_key_combo,
+        "press_key": tool_press_key,
+        "select_all": tool_select_all,
+        "delete_selection": tool_delete_selection,
+        "replace_text": tool_replace_text,
+        "start_timer": tool_start_timer,
+        "list_running_apps": tool_list_running_apps,
+        "detect_active_app": tool_detect_active_app,
+        "detect_camera_presence_mood": tool_detect_camera_presence_mood,
+        "set_mode": tool_set_mode,
+    }
+    for name, tool in tools.items():
+        registrar.register_function(name, bind_tool(tool))
 
 
 def _ensure_ctranslate2_rocm_dirs() -> None:
@@ -306,6 +372,16 @@ def _ensure_ctranslate2_rocm_dirs() -> None:
             (parent / rel).mkdir(parents=True, exist_ok=True)
         except Exception:
             continue
+
+
+def _stt_language(language: str | None) -> Language:
+    if not language:
+        return Language.EN
+    try:
+        return Language(language)
+    except ValueError:
+        normalized = language.replace("-", "_").upper()
+        return Language[normalized]
 
 
 async def run_bot(transport: SmallWebRTCTransport, config: Config) -> None:
@@ -341,11 +417,12 @@ async def run_bot(transport: SmallWebRTCTransport, config: Config) -> None:
 
     stt_provider = config.stt.provider.lower().strip()
     if stt_provider == "deepgram":
-        from deepgram import LiveOptions
         from pipecat.services.deepgram.stt import DeepgramSTTService
 
+        deepgram = import_module("deepgram")
+        live_options = getattr(deepgram, "LiveOptions")
         endpointing = config.deepgram.endpointing
-        options = LiveOptions(
+        options: Any = live_options(
             model=config.deepgram.model,
             language=config.deepgram.language,
             interim_results=config.deepgram.interim_results,
@@ -363,9 +440,10 @@ async def run_bot(transport: SmallWebRTCTransport, config: Config) -> None:
             model=config.stt.model_size,
             device=config.stt.device,
             compute_type=config.stt.compute_type,
-            language=config.stt.language,
+            language=_stt_language(config.stt.language),
             no_speech_prob=config.stt.no_speech_prob,
         )
+
     llm = OpenAILLMService(
         api_key=api_key,
         model=config.openai.model,
@@ -446,20 +524,25 @@ async def bot(runner_args: RunnerArguments) -> None:
         )
 
         @transport.event_handler("on_client_connected")
-        async def _on_client_connected(*args, **kwargs):  # type: ignore[override]
-            connection = args[-1] if args else kwargs.get("connection")
-            if not connection:
+        async def _on_client_connected(  # pyright: ignore[reportUnusedFunction]
+            *args: object,
+            **kwargs: object,
+        ) -> None:
+            connection_obj = args[-1] if args else kwargs.get("connection")
+            if connection_obj is None:
                 return
+            connection = cast(WebRTCConnectionTracks, connection_obj)
             idle_timeout = config.webrtc.idle_timeout_secs
-            for track_fn in (
+            track_fns: tuple[Callable[[], object | None], ...] = (
                 connection.audio_input_track,
                 connection.video_input_track,
                 connection.screen_video_input_track,
-            ):
+            )
+            for track_fn in track_fns:
                 track = track_fn()
                 if track and hasattr(track, "_idle_timeout"):
                     try:
-                        track._idle_timeout = idle_timeout
+                        setattr(track, "_idle_timeout", idle_timeout)
                     except Exception:
                         continue
 

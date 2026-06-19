@@ -1,3 +1,11 @@
+"""Async tool handlers for the Pipecat WebRTC transport.
+
+Design patterns in use:
+  - Context Object  : ToolContext carries cross-cutting concerns (audit, permissions,
+                      state, camera) so handlers don't receive a dozen parameters.
+  - Decorator (via  : _dispatch() wraps every ToolResult with audit logging and the
+    _dispatch helper)  result_callback, keeping each handler focused on its own logic.
+"""
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -5,12 +13,12 @@ from typing import Any, Dict, Optional
 
 from pipecat.services.llm_service import FunctionCallParams
 
-from sentra.audit import AuditEvent, AuditLogger
-from sentra.camera import CameraAnalyzer
-from sentra.config import Config
-from sentra.permissions import PermissionManager
-from sentra.state import RuntimeState
-from sentra.tools import (
+from sentra.core.audit import AuditEvent, AuditLogger
+from sentra.core.config import Config
+from sentra.core.permissions import PermissionManager
+from sentra.core.state import RuntimeState
+from sentra.desktop.camera import CameraAnalyzer
+from sentra.desktop.tools import (
     ToolResult,
     close_app,
     confirm_close_app,
@@ -38,6 +46,11 @@ from sentra.tools import (
 )
 
 
+# ---------------------------------------------------------------------------
+# Context Object Pattern
+# Carries audit, permissions, state, and camera without parameter drilling.
+# ---------------------------------------------------------------------------
+
 @dataclass
 class ToolContext:
     config: Config
@@ -47,8 +60,25 @@ class ToolContext:
     camera: Optional[CameraAnalyzer]
 
 
+# ---------------------------------------------------------------------------
+# Decorator Pattern — _dispatch
+# Every tool result flows through here: audit log then result_callback.
+# Handlers only need to build a ToolResult; _dispatch handles the rest.
+# ---------------------------------------------------------------------------
+
+async def _dispatch(
+    name: str,
+    result: ToolResult,
+    params: FunctionCallParams,
+    ctx: ToolContext,
+    extra: Optional[Dict[str, Any]] = None,
+) -> None:
+    _log_tool(ctx.audit, name, result, extra)
+    await params.result_callback(_to_payload(result, extra))
+
+
 def _to_payload(result: ToolResult, extra: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
-    payload = {
+    payload: Dict[str, Any] = {
         "ok": result.ok,
         "message": result.message,
         "data": result.data,
@@ -58,8 +88,13 @@ def _to_payload(result: ToolResult, extra: Optional[Dict[str, Any]] = None) -> D
     return payload
 
 
-def _log_tool(audit: AuditLogger, name: str, result: ToolResult, extra: Optional[Dict[str, Any]] = None) -> None:
-    data = {
+def _log_tool(
+    audit: AuditLogger,
+    name: str,
+    result: ToolResult,
+    extra: Optional[Dict[str, Any]] = None,
+) -> None:
+    data: Dict[str, Any] = {
         "tool": name,
         "ok": result.ok,
         "message": result.message,
@@ -70,18 +105,19 @@ def _log_tool(audit: AuditLogger, name: str, result: ToolResult, extra: Optional
     audit.log(AuditEvent(event_type="tool_result", message=f"Tool {name} executed.", data=data))
 
 
+# ---------------------------------------------------------------------------
+# Tool handlers
+# Each handler: extract args → build ToolResult → _dispatch (log + callback)
+# ---------------------------------------------------------------------------
+
 async def tool_open_app(params: FunctionCallParams, ctx: ToolContext) -> None:
-    app_name = params.arguments.get("app_name", "")
-    result = open_app(ctx.config, {"app_name": app_name})
-    _log_tool(ctx.audit, "open_app", result)
-    await params.result_callback(_to_payload(result))
+    result = open_app(ctx.config, {"app_name": params.arguments.get("app_name", "")})
+    await _dispatch("open_app", result, params, ctx)
 
 
 async def tool_focus_window(params: FunctionCallParams, ctx: ToolContext) -> None:
-    window_name = params.arguments.get("window_name", "")
-    result = focus_window({"window_name": window_name})
-    _log_tool(ctx.audit, "focus_window", result)
-    await params.result_callback(_to_payload(result))
+    result = focus_window({"window_name": params.arguments.get("window_name", "")})
+    await _dispatch("focus_window", result, params, ctx)
 
 
 async def tool_close_app(params: FunctionCallParams, ctx: ToolContext) -> None:
@@ -94,87 +130,69 @@ async def tool_close_app(params: FunctionCallParams, ctx: ToolContext) -> None:
             data={"action_id": pending.action_id, "process_name": process_name},
             requires_confirmation=True,
         )
-        _log_tool(ctx.audit, "close_app", result, {"requires_confirmation": True})
-        await params.result_callback(_to_payload(result, {"requires_confirmation": True}))
+        await _dispatch("close_app", result, params, ctx, extra={"requires_confirmation": True})
         return
 
     result = confirm_close_app({"process_name": process_name})
-    _log_tool(ctx.audit, "close_app", result)
-    await params.result_callback(_to_payload(result))
+    await _dispatch("close_app", result, params, ctx)
 
 
 async def tool_confirm_action(params: FunctionCallParams, ctx: ToolContext) -> None:
     action_id = params.arguments.get("action_id", "")
     pending = ctx.permissions.consume(action_id)
     if not pending:
-        result = ToolResult(False, "No pending action found.")
-        _log_tool(ctx.audit, "confirm_action", result)
-        await params.result_callback(_to_payload(result))
+        await _dispatch("confirm_action", ToolResult(False, "No pending action found."), params, ctx)
         return
 
     if pending.tool_name == "close_app":
         result = confirm_close_app(pending.args)
-        _log_tool(ctx.audit, "confirm_action", result, {"action_id": action_id})
-        await params.result_callback(_to_payload(result))
+        await _dispatch("confirm_action", result, params, ctx, extra={"action_id": action_id})
         return
 
-    result = ToolResult(False, f"Unsupported pending action: {pending.tool_name}")
-    _log_tool(ctx.audit, "confirm_action", result, {"action_id": action_id})
-    await params.result_callback(_to_payload(result))
+    await _dispatch(
+        "confirm_action",
+        ToolResult(False, f"Unsupported pending action: {pending.tool_name}"),
+        params,
+        ctx,
+        extra={"action_id": action_id},
+    )
 
 
 async def tool_type_text(params: FunctionCallParams, ctx: ToolContext) -> None:
-    text = params.arguments.get("text", "")
-    window_name = params.arguments.get("window_name")
-    result = type_text({"text": text, "window_name": window_name})
-    _log_tool(ctx.audit, "type_text", result)
-    await params.result_callback(_to_payload(result))
+    result = type_text({"text": params.arguments.get("text", ""), "window_name": params.arguments.get("window_name")})
+    await _dispatch("type_text", result, params, ctx)
 
 
 async def tool_open_url(params: FunctionCallParams, ctx: ToolContext) -> None:
-    url = params.arguments.get("url", "")
-    result = open_url({"url": url})
-    _log_tool(ctx.audit, "open_url", result)
-    await params.result_callback(_to_payload(result))
+    result = open_url({"url": params.arguments.get("url", "")})
+    await _dispatch("open_url", result, params, ctx)
 
 
 async def tool_search_web(params: FunctionCallParams, ctx: ToolContext) -> None:
-    query = params.arguments.get("query", "")
-    result = search_web({"query": query})
-    _log_tool(ctx.audit, "search_web", result)
-    await params.result_callback(_to_payload(result))
+    result = search_web({"query": params.arguments.get("query", "")})
+    await _dispatch("search_web", result, params, ctx)
 
 
 async def tool_start_timer(params: FunctionCallParams, ctx: ToolContext) -> None:
-    minutes = params.arguments.get("minutes", 0)
-    result = start_timer({"minutes": minutes})
-    _log_tool(ctx.audit, "start_timer", result)
-    await params.result_callback(_to_payload(result))
+    result = start_timer({"minutes": params.arguments.get("minutes", 0)})
+    await _dispatch("start_timer", result, params, ctx)
 
 
 async def tool_open_path(params: FunctionCallParams, ctx: ToolContext) -> None:
-    path = params.arguments.get("path", "")
-    result = open_path({"path": path})
-    _log_tool(ctx.audit, "open_path", result)
-    await params.result_callback(_to_payload(result))
+    result = open_path({"path": params.arguments.get("path", "")})
+    await _dispatch("open_path", result, params, ctx)
+
 
 async def tool_list_monitors(params: FunctionCallParams, ctx: ToolContext) -> None:
     if not ctx.config.privacy.screen_awareness_enabled or not ctx.config.screen.enabled:
-        result = ToolResult(False, "Screen capture is disabled.")
-        _log_tool(ctx.audit, "list_monitors", result)
-        await params.result_callback(_to_payload(result))
+        await _dispatch("list_monitors", ToolResult(False, "Screen capture is disabled."), params, ctx)
         return
-
-    result = list_monitors({})
-    _log_tool(ctx.audit, "list_monitors", result)
-    await params.result_callback(_to_payload(result))
+    await _dispatch("list_monitors", list_monitors({}), params, ctx)
 
 
 async def tool_capture_screen(params: FunctionCallParams, ctx: ToolContext) -> None:
     if not ctx.config.privacy.screen_awareness_enabled or not ctx.config.screen.enabled:
-        result = ToolResult(False, "Screen capture is disabled.")
-        _log_tool(ctx.audit, "capture_screen", result)
-        await params.result_callback(_to_payload(result))
+        await _dispatch("capture_screen", ToolResult(False, "Screen capture is disabled."), params, ctx)
         return
 
     args = dict(params.arguments)
@@ -183,8 +201,7 @@ async def tool_capture_screen(params: FunctionCallParams, ctx: ToolContext) -> N
     args.setdefault("max_height", ctx.config.screen.max_height)
     result = capture_screen(args)
     if not result.ok or not result.data:
-        _log_tool(ctx.audit, "capture_screen", result)
-        await params.result_callback(_to_payload(result))
+        await _dispatch("capture_screen", result, params, ctx)
         return
 
     image_bytes = result.data.pop("image", None)
@@ -198,74 +215,53 @@ async def tool_capture_screen(params: FunctionCallParams, ctx: ToolContext) -> N
             image=image_bytes,
             text=f"Screen capture (monitor {monitor_id}).",
         )
-
-    _log_tool(ctx.audit, "capture_screen", result)
-    await params.result_callback(_to_payload(result))
+    await _dispatch("capture_screen", result, params, ctx)
 
 
 async def tool_move_mouse(params: FunctionCallParams, ctx: ToolContext) -> None:
-    result = move_mouse(params.arguments)
-    _log_tool(ctx.audit, "move_mouse", result)
-    await params.result_callback(_to_payload(result))
+    await _dispatch("move_mouse", move_mouse(dict(params.arguments)), params, ctx)
 
 
 async def tool_click_mouse(params: FunctionCallParams, ctx: ToolContext) -> None:
-    result = click_mouse(params.arguments)
-    _log_tool(ctx.audit, "click_mouse", result)
-    await params.result_callback(_to_payload(result))
+    await _dispatch("click_mouse", click_mouse(dict(params.arguments)), params, ctx)
 
 
 async def tool_scroll_mouse(params: FunctionCallParams, ctx: ToolContext) -> None:
-    result = scroll_mouse(params.arguments)
-    _log_tool(ctx.audit, "scroll_mouse", result)
-    await params.result_callback(_to_payload(result))
+    await _dispatch("scroll_mouse", scroll_mouse(dict(params.arguments)), params, ctx)
 
 
 async def tool_key_combo(params: FunctionCallParams, ctx: ToolContext) -> None:
-    result = key_combo(params.arguments)
-    _log_tool(ctx.audit, "key_combo", result)
-    await params.result_callback(_to_payload(result))
+    await _dispatch("key_combo", key_combo(dict(params.arguments)), params, ctx)
 
 
 async def tool_press_key(params: FunctionCallParams, ctx: ToolContext) -> None:
-    result = press_key(params.arguments)
-    _log_tool(ctx.audit, "press_key", result)
-    await params.result_callback(_to_payload(result))
+    await _dispatch("press_key", press_key(dict(params.arguments)), params, ctx)
 
 
 async def tool_select_all(params: FunctionCallParams, ctx: ToolContext) -> None:
-    result = select_all({})
-    _log_tool(ctx.audit, "select_all", result)
-    await params.result_callback(_to_payload(result))
+    await _dispatch("select_all", select_all({}), params, ctx)
 
 
 async def tool_delete_selection(params: FunctionCallParams, ctx: ToolContext) -> None:
-    result = delete_selection({})
-    _log_tool(ctx.audit, "delete_selection", result)
-    await params.result_callback(_to_payload(result))
+    await _dispatch("delete_selection", delete_selection({}), params, ctx)
 
 
 async def tool_replace_text(params: FunctionCallParams, ctx: ToolContext) -> None:
-    text = params.arguments.get("text", "")
-    result = replace_text({"text": text})
-    _log_tool(ctx.audit, "replace_text", result)
-    await params.result_callback(_to_payload(result))
+    await _dispatch("replace_text", replace_text({"text": params.arguments.get("text", "")}), params, ctx)
+
 
 async def tool_list_running_apps(params: FunctionCallParams, ctx: ToolContext) -> None:
-    result = list_running_apps({})
-    _log_tool(ctx.audit, "list_running_apps", result)
-    await params.result_callback(_to_payload(result))
+    await _dispatch("list_running_apps", list_running_apps({}), params, ctx)
 
 
 async def tool_detect_active_app(params: FunctionCallParams, ctx: ToolContext) -> None:
     if not ctx.config.privacy.screen_awareness_enabled:
-        result = ToolResult(False, "Screen awareness is disabled.")
-        _log_tool(ctx.audit, "detect_active_app", result)
-        await params.result_callback(_to_payload(result))
+        await _dispatch("detect_active_app", ToolResult(False, "Screen awareness is disabled."), params, ctx)
         return
 
     result = detect_active_app({})
     extra: Dict[str, Any] = {}
+
     if result.ok and result.data:
         app_name = resolve_app_name_from_process(ctx.config, result.data.get("process", ""))
         if app_name:
@@ -284,40 +280,28 @@ async def tool_detect_active_app(params: FunctionCallParams, ctx: ToolContext) -
                 )
                 ctx.state.social_tracker.mark_nudged()
 
-    _log_tool(ctx.audit, "detect_active_app", result, extra)
-    await params.result_callback(_to_payload(result, extra))
+    await _dispatch("detect_active_app", result, params, ctx, extra=extra or None)
 
 
 async def tool_detect_camera_presence_mood(params: FunctionCallParams, ctx: ToolContext) -> None:
     if not ctx.config.privacy.camera_awareness_enabled or not ctx.config.camera.enabled:
-        result = ToolResult(False, "Camera awareness is disabled.")
-        _log_tool(ctx.audit, "detect_camera_presence_mood", result)
-        await params.result_callback(_to_payload(result))
+        await _dispatch("detect_camera_presence_mood", ToolResult(False, "Camera awareness is disabled."), params, ctx)
         return
 
     if not ctx.camera:
-        result = ToolResult(False, "Camera analyzer not available.")
-        _log_tool(ctx.audit, "detect_camera_presence_mood", result)
-        await params.result_callback(_to_payload(result))
+        await _dispatch("detect_camera_presence_mood", ToolResult(False, "Camera analyzer not available."), params, ctx)
         return
 
     presence = ctx.camera.analyze()
     result = ToolResult(
         True,
         "Camera presence analyzed.",
-        data={
-            "present": presence.present,
-            "mood_hint": presence.mood_hint,
-            "details": presence.details,
-        },
+        data={"present": presence.present, "mood_hint": presence.mood_hint, "details": presence.details},
     )
-    _log_tool(ctx.audit, "detect_camera_presence_mood", result)
-    await params.result_callback(_to_payload(result))
+    await _dispatch("detect_camera_presence_mood", result, params, ctx)
 
 
 async def tool_set_mode(params: FunctionCallParams, ctx: ToolContext) -> None:
     mode = params.arguments.get("mode", "normal")
     ctx.state.mode = mode
-    result = ToolResult(True, f"Mode set to {mode}.")
-    _log_tool(ctx.audit, "set_mode", result)
-    await params.result_callback(_to_payload(result))
+    await _dispatch("set_mode", ToolResult(True, f"Mode set to {mode}."), params, ctx)

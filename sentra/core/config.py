@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Type, TypeVar, cast
 
 import yaml
 
@@ -70,7 +70,7 @@ class OpenAIConfig:
 class ModesConfig:
     mode: str = "coach"  # normal | coach | strict
     strict_focus_enabled: bool = False
-    strict_focus_blacklist: List[str] = field(default_factory=list)
+    strict_focus_blacklist: List[str] = field(default_factory=lambda: cast(List[str], []))
 
 
 @dataclass
@@ -144,8 +144,8 @@ class VADConfig:
 
 @dataclass
 class AppMappings:
-    open_app: Dict[str, Dict[str, Any]] = field(default_factory=dict)
-    aliases: Dict[str, str] = field(default_factory=dict)
+    open_app: Dict[str, Dict[str, Any]] = field(default_factory=lambda: cast(Dict[str, Dict[str, Any]], {}))
+    aliases: Dict[str, str] = field(default_factory=lambda: cast(Dict[str, str], {}))
 
 
 @dataclass
@@ -174,8 +174,14 @@ class Config:
     webrtc: WebRTCConfig = field(default_factory=WebRTCConfig)
 
 
-def _load_dataclass(cls, data: Dict[str, Any]):
+T = TypeVar("T")
+
+def _load_dataclass(cls: Type[T], data: Dict[str, Any]) -> T:
     return cls(**data) if data else cls()
+
+
+def _get_section(raw: Dict[str, Any], key: str) -> Dict[str, Any]:
+    return cast(Dict[str, Any], raw.get(key, {}))
 
 
 def load_config(path: Path) -> Config:
@@ -183,24 +189,24 @@ def load_config(path: Path) -> Config:
         return Config()
 
     with path.open("r", encoding="utf-8") as f:
-        raw = yaml.safe_load(f) or {}
+        raw = cast(Dict[str, Any], yaml.safe_load(f) or {})
 
     return Config(
-        audio=_load_dataclass(AudioConfig, raw.get("audio", {})),
-        stt=_load_dataclass(STTConfig, raw.get("stt", {})),
-        deepgram=_load_dataclass(DeepgramConfig, raw.get("deepgram", {})),
-        tts=_load_dataclass(TTSConfig, raw.get("tts", {})),
-        piper=_load_dataclass(PiperConfig, raw.get("piper", {})),
-        llm=_load_dataclass(LLMConfig, raw.get("llm", {})),
-        openai=_load_dataclass(OpenAIConfig, raw.get("openai", {})),
-        modes=_load_dataclass(ModesConfig, raw.get("modes", {})),
-        privacy=_load_dataclass(PrivacyConfig, raw.get("privacy", {})),
-        social=_load_dataclass(SocialConfig, raw.get("social", {})),
-        camera=_load_dataclass(CameraConfig, raw.get("camera", {})),
-        screen=_load_dataclass(ScreenConfig, raw.get("screen", {})),
-        permissions=_load_dataclass(PermissionsConfig, raw.get("permissions", {})),
-        vad=_load_dataclass(VADConfig, raw.get("vad", {})),
-        hotkey=_load_dataclass(HotkeyConfig, raw.get("hotkey", {})),
-        apps=_load_dataclass(AppMappings, raw.get("apps", {})),
-        webrtc=_load_dataclass(WebRTCConfig, raw.get("webrtc", {})),
+        audio=_load_dataclass(AudioConfig, _get_section(raw, "audio")),
+        stt=_load_dataclass(STTConfig, _get_section(raw, "stt")),
+        deepgram=_load_dataclass(DeepgramConfig, _get_section(raw, "deepgram")),
+        tts=_load_dataclass(TTSConfig, _get_section(raw, "tts")),
+        piper=_load_dataclass(PiperConfig, _get_section(raw, "piper")),
+        llm=_load_dataclass(LLMConfig, _get_section(raw, "llm")),
+        openai=_load_dataclass(OpenAIConfig, _get_section(raw, "openai")),
+        modes=_load_dataclass(ModesConfig, _get_section(raw, "modes")),
+        privacy=_load_dataclass(PrivacyConfig, _get_section(raw, "privacy")),
+        social=_load_dataclass(SocialConfig, _get_section(raw, "social")),
+        camera=_load_dataclass(CameraConfig, _get_section(raw, "camera")),
+        screen=_load_dataclass(ScreenConfig, _get_section(raw, "screen")),
+        permissions=_load_dataclass(PermissionsConfig, _get_section(raw, "permissions")),
+        vad=_load_dataclass(VADConfig, _get_section(raw, "vad")),
+        hotkey=_load_dataclass(HotkeyConfig, _get_section(raw, "hotkey")),
+        apps=_load_dataclass(AppMappings, _get_section(raw, "apps")),
+        webrtc=_load_dataclass(WebRTCConfig, _get_section(raw, "webrtc")),
     )

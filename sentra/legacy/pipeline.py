@@ -2,12 +2,13 @@ from __future__ import annotations
 
 import time
 from dataclasses import dataclass
+from collections.abc import Callable
 from typing import Any, Dict, List, Optional
 
-from sentra.audit import AuditEvent, AuditLogger
-from sentra.config import Config
-from sentra.llm import BaseLLM, LLMResponse
-from sentra.tools import ToolRegistry, ToolResult, confirm_close_app
+from sentra.core.audit import AuditEvent, AuditLogger
+from sentra.core.config import Config
+from sentra.desktop.tools import ToolRegistry, ToolResult, confirm_close_app
+from sentra.providers.base import LLMProvider as BaseLLM
 
 
 @dataclass
@@ -24,7 +25,7 @@ class AssistantPipeline:
         llm: BaseLLM,
         tools: ToolRegistry,
         audit: AuditLogger,
-        speak: callable,
+        speak: Callable[[str], None],
     ) -> None:
         self.config = config
         self.llm = llm
@@ -51,6 +52,9 @@ class AssistantPipeline:
         decision = user_text.lower().strip()
         if decision in {"yes", "y", "confirm", "do it"}:
             pending = self.pending_confirmation
+            if pending is None:
+                self.speak("Boss, there is nothing pending to confirm.")
+                return
             self.pending_confirmation = None
             result = confirm_close_app(pending.args)
             self._log_event("tool_confirmed", "User confirmed action.", {"tool": pending.tool_name})

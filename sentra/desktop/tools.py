@@ -7,7 +7,8 @@ import threading
 import time
 import webbrowser
 from dataclasses import dataclass
-from typing import Any, Callable, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional, cast
+
 from urllib.parse import quote_plus
 
 import psutil
@@ -15,12 +16,13 @@ import psutil
 # Optional UI automation libraries – disable PyAutoGUI fail‑safe to allow moves to (0,0)
 try:
     import pyautogui
-    pyautogui.FAILSAFE = False
+
+    cast(Any, pyautogui).FAILSAFE = False
 except Exception:
     # pyautogui may be unavailable in some minimal environments; individual functions handle ImportError.
     pass
 
-from sentra.config import Config
+from sentra.core.config import Config
 
 
 @dataclass
@@ -49,19 +51,40 @@ DEFAULT_APP_ALIASES = {
 
 
 class ToolRegistry:
+    """Registry Pattern — maps tool names to callables at runtime.
+
+    Supports both explicit registration and decorator-style registration::
+
+        registry = ToolRegistry()
+
+        @registry.tool("my_tool")
+        def my_tool(args: Dict[str, Any]) -> ToolResult:
+            ...
+    """
+
     def __init__(self) -> None:
         self._tools: Dict[str, ToolFn] = {}
 
     def register(self, name: str, fn: ToolFn) -> None:
         self._tools[name] = fn
 
+    def tool(self, name: str) -> Callable[[ToolFn], ToolFn]:
+        """Decorator that registers a function under *name*."""
+        def decorator(fn: ToolFn) -> ToolFn:
+            self.register(name, fn)
+            return fn
+        return decorator
+
     def get(self, name: str) -> ToolFn:
         if name not in self._tools:
-            raise KeyError(f"Tool not found: {name}")
+            raise KeyError(f"Tool not found: {name!r}. Available: {self.list()}")
         return self._tools[name]
 
     def list(self) -> List[str]:
         return sorted(self._tools.keys())
+
+    def __contains__(self, name: str) -> bool:
+        return name in self._tools
 
 
 def build_tool_registry(config: Config) -> ToolRegistry:
@@ -224,7 +247,7 @@ def focus_window(args: Dict[str, Any]) -> ToolResult:
     user32 = ctypes.windll.user32
     handles: List[int] = []
 
-    def enum_handler(hwnd, _):  # type: ignore[override]
+    def enum_handler(hwnd: int, _: int) -> bool:
         if user32.IsWindowVisible(hwnd):
             length = user32.GetWindowTextLengthW(hwnd)
             if length > 0:
@@ -232,10 +255,11 @@ def focus_window(args: Dict[str, Any]) -> ToolResult:
                 user32.GetWindowTextW(hwnd, buffer, length + 1)
                 title = buffer.value.lower()
                 if target in title:
-                    handles.append(hwnd)
+                    handles.append(int(hwnd))
         return True
 
-    user32.EnumWindows(ctypes.WINFUNCTYPE(ctypes.c_bool, ctypes.c_int, ctypes.c_int)(enum_handler), 0)
+    enum_proc = ctypes.WINFUNCTYPE(ctypes.c_bool, ctypes.c_int, ctypes.c_int)(enum_handler)
+    user32.EnumWindows(enum_proc, 0)
 
     if not handles:
         return ToolResult(False, f"No window matching '{target}'.")
@@ -282,7 +306,7 @@ def open_path(args: Dict[str, Any]) -> ToolResult:
     if not path:
         return ToolResult(False, "No path provided.")
     try:
-        os.startfile(path)  # type: ignore[attr-defined]
+        os.startfile(path)
         return ToolResult(True, "Opened path.", data={"path": path})
     except Exception as exc:  # noqa: BLE001
         return ToolResult(False, f"Failed to open path: {exc}")
@@ -359,9 +383,10 @@ def scroll_mouse(args: Dict[str, Any]) -> ToolResult:
 
 
 def key_combo(args: Dict[str, Any]) -> ToolResult:
-    keys = args.get("keys") or []
-    if not isinstance(keys, list) or not keys:
+    raw_keys = args.get("keys")
+    if not isinstance(raw_keys, list) or not raw_keys:
         return ToolResult(False, "Keys must be a non-empty list.")
+    keys: List[str] = [str(key) for key in cast(list[object], raw_keys)]
     try:
         import pyautogui
 
@@ -405,9 +430,11 @@ def replace_text(args: Dict[str, Any]) -> ToolResult:
     return type_text({"text": text})
 
 def start_timer(args: Dict[str, Any]) -> ToolResult:
-    minutes = args.get("minutes")
+    minutes_raw = args.get("minutes")
+    if minutes_raw is None:
+        return ToolResult(False, "Minutes not provided.")
     try:
-        minutes = int(minutes)
+        minutes = int(minutes_raw)
     except Exception:  # noqa: BLE001
         return ToolResult(False, "Minutes must be an integer.")
 
@@ -473,21 +500,20 @@ def detect_camera_presence_mood(_: Dict[str, Any]) -> ToolResult:
 def list_monitors(_: Dict[str, Any]) -> ToolResult:
     try:
         import mss
-
-        with mss.mss() as sct:
-            monitors: List[Dict[str, Any]] = []
-            for idx, mon in enumerate(sct.monitors):
-                monitors.append(
-                    {
-                        "id": idx,
-                        "left": mon.get("left"),
-                        "top": mon.get("top"),
-                        "width": mon.get("width"),
-                        "height": mon.get("height"),
-                        "is_virtual": idx == 0,
-                        "is_primary": idx == 1,
-                    }
-                )
+        # Initialize list to collect monitor information
+        monitors: List[Dict[str, Any]] = []
+        sct: Any = mss.mss()
+        for idx, mon in enumerate(sct.monitors):
+            monitor_info: Dict[str, Any] = {
+                "id": idx,
+                "left": mon.get("left"),
+                "top": mon.get("top"),
+                "width": mon.get("width"),
+                "height": mon.get("height"),
+                "is_virtual": idx == 0,
+                "is_primary": idx == 1,
+            }
+            monitors.append(monitor_info)
         return ToolResult(True, "Monitors listed.", data={"monitors": monitors})
     except Exception as exc:  # noqa: BLE001
         return ToolResult(False, f"Failed to list monitors: {exc}")
@@ -503,19 +529,21 @@ def capture_screen(args: Dict[str, Any]) -> ToolResult:
         max_width = args.get("max_width")
         max_height = args.get("max_height")
 
-        with mss.mss() as sct:
-            if region:
-                target = {
-                    "left": int(region.get("left", 0)),
-                    "top": int(region.get("top", 0)),
-                    "width": int(region.get("width", 0)),
-                    "height": int(region.get("height", 0)),
-                }
-            else:
-                target = sct.monitors[monitor_id]
+        # Use Any for the mss screen capture object to avoid type‑checking issues
+        sct: Any = mss.mss()
+        if region:
+            target = {
+                "left": int(region.get("left", 0)),
+                "top": int(region.get("top", 0)),
+                "width": int(region.get("width", 0)),
+                "height": int(region.get("height", 0)),
+            }
+        else:
+            target = sct.monitors[monitor_id]
 
-            shot = sct.grab(target)
-            image = Image.frombytes("RGB", shot.size, shot.rgb)
+        shot: Any = sct.grab(target)
+        # Image.frombytes expects bytes; the type of shot.rgb is opaque, so ignore type check
+        image = Image.frombytes("RGB", shot.size, shot.rgb)
 
         width, height = image.size
         if max_width or max_height:

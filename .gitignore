@@ -1,9 +1,14 @@
+# Secrets & local config
 config.yaml
 .env
+
+# Python bytecode
 __pycache__/
 *.py[cod]
 *$py.class
 *.so
+
+# Distribution / packaging
 *.egg
 *.egg-info/
 dist/
@@ -12,22 +17,25 @@ build/
 *.manifest
 *.spec
 
-# Virtual envs
+# uv
+.venv/
+uv.lock
+
+# Virtual environments (legacy names)
 env/
 venv/
-.venv/
 
-# IDE/editor files
+# IDE / editor
 .idea/
 .vscode/
 *.sublime-project
 *.sublime-workspace
 
-# OS files
+# OS
 .DS_Store
 Thumbs.db
 
-# Test & coverage
+# Tests & coverage
 htmlcov/
 .coverage
 .coverage.*
@@ -42,6 +50,13 @@ coverage.xml
 
 # Logs
 *.log
+logs/
 
-# Secrets
-.env
+# Type checking caches
+.mypy_cache/
+.pyright/
+.ruff_cache/
+
+# Audio / model temp files
+sentra_audio_*/
+sentra_tts_*/

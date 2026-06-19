@@ -1,27 +1,35 @@
+"""Local Piper TTS provider (CLI subprocess)."""
+
 from __future__ import annotations
 
 import subprocess
 import tempfile
-from dataclasses import dataclass
+from importlib import import_module
 from pathlib import Path
-from typing import Optional
+from typing import Protocol, cast
 
-import soundfile as sf
-import sounddevice as sd
-
-from sentra.config import TTSConfig
+from sentra.core.config import TTSConfig
+from sentra.providers.base import TTSProvider
 
 
-@dataclass
-class TTSResult:
-    audio_path: Path
+class _SoundFileModule(Protocol):
+    def read(self, file: str, dtype: str = "float32") -> tuple[object, int]: ...
 
 
-class TTSEngine:
+class _SoundDeviceModule(Protocol):
+    def play(self, data: object, samplerate: int) -> None: ...
+    def wait(self) -> None: ...
+
+
+sf = cast(_SoundFileModule, import_module("soundfile"))
+sd = cast(_SoundDeviceModule, import_module("sounddevice"))
+
+
+class PiperTTSProvider(TTSProvider):
     def __init__(self, config: TTSConfig) -> None:
         self._config = config
 
-    def synthesize_to_file(self, text: str) -> TTSResult:
+    def synthesize_to_file(self, text: str) -> Path:
         if not self._config.model_path:
             raise RuntimeError("Piper model_path not set in config.yaml.")
 
@@ -30,16 +38,14 @@ class TTSEngine:
 
         command = [
             self._config.piper_path,
-            "--model",
-            self._config.model_path,
-            "--output_file",
-            str(output_path),
+            "--model", self._config.model_path,
+            "--output_file", str(output_path),
         ]
         if self._config.speaker_id is not None:
             command += ["--speaker", str(self._config.speaker_id)]
 
         subprocess.run(command, input=text.encode("utf-8"), check=True)
-        return TTSResult(audio_path=output_path)
+        return output_path
 
     def play(self, audio_path: Path) -> None:
         data, samplerate = sf.read(str(audio_path), dtype="float32")
@@ -47,5 +53,5 @@ class TTSEngine:
         sd.wait()
 
     def speak(self, text: str) -> None:
-        result = self.synthesize_to_file(text)
-        self.play(result.audio_path)
+        audio_path = self.synthesize_to_file(text)
+        self.play(audio_path)

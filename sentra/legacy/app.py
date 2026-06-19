@@ -6,14 +6,12 @@ from pathlib import Path
 
 import keyboard
 
-from sentra.audio import AudioRecorder
-from sentra.audit import AuditLogger, AuditEvent
-from sentra.config import load_config
-from sentra.llm import build_llm
-from sentra.pipeline import AssistantPipeline
-from sentra.stt import STTEngine
-from sentra.tools import build_tool_registry
-from sentra.tts import TTSEngine
+from sentra.core.audit import AuditLogger, AuditEvent
+from sentra.core.config import load_config
+from sentra.desktop.tools import build_tool_registry
+from sentra.legacy.pipeline import AssistantPipeline
+from sentra.providers.factory import build_llm_provider, build_stt_provider, build_tts_provider
+from sentra.voice.audio import AudioRecorder
 
 
 def main() -> None:
@@ -25,9 +23,9 @@ def main() -> None:
     audit.log(AuditEvent(event_type="startup", message="Assistant starting."))
 
     recorder = AudioRecorder(config.audio)
-    stt = STTEngine(config.stt)
-    tts = TTSEngine(config.tts)
-    llm = build_llm(config.llm)
+    stt = build_stt_provider(config.stt)
+    tts = build_tts_provider(config.tts)
+    llm = build_llm_provider(config.llm)
     tools = build_tool_registry(config)
 
     pipeline = AssistantPipeline(

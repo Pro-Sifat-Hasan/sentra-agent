@@ -1,20 +1,14 @@
-from __future__ import annotations
+"""Local Whisper STT provider via faster-whisper."""
 
-from dataclasses import dataclass
-from typing import Optional
+from __future__ import annotations
 
 from faster_whisper import WhisperModel
 
-from sentra.config import STTConfig
+from sentra.core.config import STTConfig
+from sentra.providers.base import STTProvider, STTResult
 
 
-@dataclass
-class STTResult:
-    text: str
-    language: Optional[str]
-
-
-class STTEngine:
+class WhisperSTTProvider(STTProvider):
     def __init__(self, config: STTConfig) -> None:
         self._model = WhisperModel(
             config.model_size,

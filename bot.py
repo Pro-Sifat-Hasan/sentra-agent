@@ -1,8 +1,9 @@
-from sentra.pipecat_app import bot as sentra_bot
-from sentra.pipecat_app import main
+from pipecat.runner.types import RunnerArguments
+from sentra.transport.pipecat.app import bot as sentra_bot
+from sentra.transport.pipecat.app import main
 
 
-async def bot(runner_args):
+async def bot(runner_args: RunnerArguments) -> None:
     await sentra_bot(runner_args)
 
 
