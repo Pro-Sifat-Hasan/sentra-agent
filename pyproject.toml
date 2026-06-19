@@ -7,6 +7,7 @@ name = "sentra"
 version = "0.1.0"
 requires-python = ">=3.11"
 dependencies = [
+    "rich",
     "pipecat-ai[runner,webrtc,openai,whisper,deepgram]",
     "opencv-python",
     "psutil",
@@ -32,7 +33,13 @@ dependencies = [
 llm = ["llama-cpp-python"]
 parakeet = ["sherpa-onnx"]
 
+[project.scripts]
+sentra = "sentra.cli.main:main"
+
 [tool.setuptools.packages.find]
 include = ["sentra*"]
+
+[tool.setuptools.package-data]
+"sentra.cli" = ["config.example.yaml"]
 
 [tool.uv]

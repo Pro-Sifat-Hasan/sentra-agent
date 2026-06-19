@@ -1,0 +1,141 @@
+# ─── Audio Input ──────────────────────────────────────────────────────────────
+audio:
+  sample_rate_hz: 16000
+  channels: 1
+  dtype: int16
+
+# ─── Speech-to-Text ───────────────────────────────────────────────────────────
+stt:
+  provider: parakeet  # Options: whisper | deepgram | parakeet
+
+# Whisper — local, offline, no API key
+# Used when stt.provider: whisper
+whisper:
+  model_size: base    # tiny | base | small | medium | large-v3
+  device: cpu         # cpu | cuda
+  compute_type: int8
+  language: en
+  no_speech_prob: 0.2
+
+# Parakeet TDT CTC 0.11B — local, offline, no API key, faster than Whisper
+# Used when stt.provider: parakeet
+# Install:  uv pip install "sentra[parakeet]"
+# Download: wget https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-nemo-parakeet_tdt_ctc_110m-en-36000-int8.tar.bz2
+#           tar xvf sherpa-onnx-nemo-parakeet_tdt_ctc_110m-en-36000-int8.tar.bz2 -C models/
+parakeet:
+  model_dir: models/sherpa-onnx-nemo-parakeet_tdt_ctc_110m-en-36000-int8
+  num_threads: 2
+  decoding_method: greedy_search
+  debug: false
+
+# Deepgram — cloud, lowest latency, requires API key
+# Used when stt.provider: deepgram
+deepgram:
+  api_key: "<YOUR_DEEPGRAM_API_KEY>"
+  model: nova-2
+  language: en-US
+  interim_results: true
+  punctuate: true
+  smart_format: true
+  profanity_filter: false
+  endpointing: null
+
+# ─── LLM ──────────────────────────────────────────────────────────────────────
+llm:
+  provider: openai  # openai | llama_cpp
+  max_tokens: 512
+
+# OpenAI — used when llm.provider: openai
+openai:
+  api_key_env: OPENAI_API_KEY
+  api_key: "<YOUR_OPENAI_API_KEY>"
+  model: gpt-4o-mini  # gpt-4o-mini | gpt-4o
+  temperature: 0.3
+  max_tokens: 512
+
+# ─── Text-to-Speech ───────────────────────────────────────────────────────────
+# Piper HTTP server (local, offline)
+# Start server: uv run python -m piper.http_server --model <model.onnx> --port 5002
+piper:
+  server_url: http://localhost:5002
+  voice: en_US-amy-medium
+  speaker_id: null
+
+# ─── Voice Activity Detection ─────────────────────────────────────────────────
+vad:
+  confidence: 0.45
+  start_secs: 0.08
+  stop_secs: 0.3
+  min_volume: 0.08
+  user_turn_stop_timeout: 0.6
+
+# ─── Assistant Modes ──────────────────────────────────────────────────────────
+modes:
+  mode: coach  # normal | coach | strict
+  strict_focus_enabled: false
+  strict_focus_blacklist:
+    - valorant.exe
+    - fortnite.exe
+    - steam.exe
+
+# ─── Privacy ──────────────────────────────────────────────────────────────────
+privacy:
+  screen_awareness_enabled: true
+  camera_awareness_enabled: false
+
+# ─── Screen Capture ───────────────────────────────────────────────────────────
+screen:
+  enabled: true
+  default_monitor: 1
+  max_width: 1280
+  max_height: 720
+
+# ─── Camera ───────────────────────────────────────────────────────────────────
+camera:
+  enabled: false
+  device_index: 0
+  min_face_size: 60
+  smile_threshold: 0.2
+
+# ─── Social / Focus Coaching ──────────────────────────────────────────────────
+social:
+  enabled: true
+  monitor_on_turns: true
+  window_minutes: 10
+  reels_nudge_threshold: 4
+  cooldown_minutes: 15
+  reels_keywords:
+    - instagram
+    - facebook
+    - tiktok
+    - youtube shorts
+    - shorts
+    - reels
+
+# ─── Safety & Permissions ─────────────────────────────────────────────────────
+permissions:
+  require_confirmation_tools:
+    - close_app
+    - run_script
+    - delete_file
+    - change_system_setting
+
+# ─── WebRTC ───────────────────────────────────────────────────────────────────
+webrtc:
+  idle_timeout_secs: 30
+
+# ─── App Launcher ─────────────────────────────────────────────────────────────
+apps:
+  open_app:
+    chrome:
+      command: "C:/Program Files/Google/Chrome/Application/chrome.exe"
+      args: []
+    edge:
+      command: "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe"
+      args: []
+    vscode:
+      command: "C:/Users/<USERNAME>/AppData/Local/Programs/Microsoft VS Code/Code.exe"
+      args: []
+    notepad:
+      command: notepad.exe
+      args: []

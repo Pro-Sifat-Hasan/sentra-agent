@@ -32,6 +32,25 @@ from pipecat.transports.base_transport import TransportParams
 from pipecat.transports.smallwebrtc.transport import SmallWebRTCTransport
 
 from sentra.core.audit import AuditEvent, AuditLogger
+
+
+def _resolve_config_path() -> Path:
+    """Config path: $SENTRA_CONFIG_PATH > ~/.sentra/config.yaml > ./config.yaml"""
+    env = os.environ.get("SENTRA_CONFIG_PATH")
+    if env:
+        return Path(env)
+    user_cfg = Path.home() / ".sentra" / "config.yaml"
+    if user_cfg.exists():
+        return user_cfg
+    return Path("config.yaml")
+
+
+def _resolve_log_file() -> Path:
+    """Audit log path: $SENTRA_LOGS_DIR > ~/.sentra/logs/audit.jsonl"""
+    env = os.environ.get("SENTRA_LOGS_DIR")
+    path = Path(env) if env else Path.home() / ".sentra" / "logs" / "audit.jsonl"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    return path
 from sentra.core.config import Config, load_config
 from sentra.core.permissions import PermissionManager
 from sentra.core.social import SocialUsageTracker
@@ -385,7 +404,7 @@ def _stt_language(language: str | None) -> Language:
 
 
 async def run_bot(transport: SmallWebRTCTransport, config: Config) -> None:
-    audit = AuditLogger(Path("logs/audit.jsonl"))
+    audit = AuditLogger(_resolve_log_file())
     audit.log(AuditEvent(event_type="startup", message="Pipecat assistant starting."))
 
     api_key = config.openai.api_key or os.getenv(config.openai.api_key_env, "")
@@ -512,7 +531,7 @@ async def run_bot(transport: SmallWebRTCTransport, config: Config) -> None:
 
 async def bot(runner_args: RunnerArguments) -> None:
     logging.basicConfig(level=logging.INFO)
-    config = load_config(Path("config.yaml"))
+    config = load_config(_resolve_config_path())
 
     transport_params = TransportParams(
         audio_in_enabled=True,
