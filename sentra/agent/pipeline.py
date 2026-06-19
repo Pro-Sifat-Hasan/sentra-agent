@@ -36,8 +36,8 @@ from sentra.core.config import Config, load_config
 from sentra.core.permissions import PermissionManager
 from sentra.core.social import SocialUsageTracker
 from sentra.core.state import RuntimeState
-from sentra.desktop.camera import CameraAnalyzer
-from sentra.transport.pipecat.tools import (
+from sentra.tools.camera import CameraAnalyzer
+from sentra.agent.handlers import (
     ToolContext,
     tool_close_app,
     tool_confirm_action,
@@ -435,13 +435,16 @@ async def run_bot(transport: SmallWebRTCTransport, config: Config) -> None:
             api_key=config.deepgram.api_key,
             options=options,
         )
+    elif stt_provider == "parakeet":
+        from sentra.providers.stt.parakeet import ParakeetSTTService
+        stt = ParakeetSTTService(config.parakeet)
     else:
         stt = WhisperSTTService(
-            model=config.stt.model_size,
-            device=config.stt.device,
-            compute_type=config.stt.compute_type,
-            language=_stt_language(config.stt.language),
-            no_speech_prob=config.stt.no_speech_prob,
+            model=config.whisper.model_size,
+            device=config.whisper.device,
+            compute_type=config.whisper.compute_type,
+            language=_stt_language(config.whisper.language),
+            no_speech_prob=config.whisper.no_speech_prob,
         )
 
     llm = OpenAILLMService(

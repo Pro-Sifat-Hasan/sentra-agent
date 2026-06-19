@@ -16,12 +16,16 @@ class AudioConfig:
 
 @dataclass
 class STTConfig:
+    provider: str = "whisper"  # whisper | deepgram | parakeet
+
+
+@dataclass
+class WhisperConfig:
     model_size: str = "base"
     device: str = "cpu"
     compute_type: str = "int8"
     language: Optional[str] = "en"
     no_speech_prob: float = 0.4
-    provider: str = "whisper"
 
 
 @dataclass
@@ -149,6 +153,14 @@ class AppMappings:
 
 
 @dataclass
+class ParakeetConfig:
+    model_dir: str = "models/sherpa-onnx-nemo-parakeet_tdt_ctc_110m-en-36000-int8"
+    num_threads: int = 2
+    decoding_method: str = "greedy_search"
+    debug: bool = False
+
+
+@dataclass
 class WebRTCConfig:
     idle_timeout_secs: float = 30.0
 
@@ -157,6 +169,7 @@ class WebRTCConfig:
 class Config:
     audio: AudioConfig = field(default_factory=AudioConfig)
     stt: STTConfig = field(default_factory=STTConfig)
+    whisper: WhisperConfig = field(default_factory=WhisperConfig)
     deepgram: DeepgramConfig = field(default_factory=DeepgramConfig)
     tts: TTSConfig = field(default_factory=TTSConfig)
     piper: PiperConfig = field(default_factory=PiperConfig)
@@ -171,6 +184,7 @@ class Config:
     vad: VADConfig = field(default_factory=VADConfig)
     hotkey: HotkeyConfig = field(default_factory=HotkeyConfig)
     apps: AppMappings = field(default_factory=AppMappings)
+    parakeet: ParakeetConfig = field(default_factory=ParakeetConfig)
     webrtc: WebRTCConfig = field(default_factory=WebRTCConfig)
 
 
@@ -194,6 +208,7 @@ def load_config(path: Path) -> Config:
     return Config(
         audio=_load_dataclass(AudioConfig, _get_section(raw, "audio")),
         stt=_load_dataclass(STTConfig, _get_section(raw, "stt")),
+        whisper=_load_dataclass(WhisperConfig, _get_section(raw, "whisper")),
         deepgram=_load_dataclass(DeepgramConfig, _get_section(raw, "deepgram")),
         tts=_load_dataclass(TTSConfig, _get_section(raw, "tts")),
         piper=_load_dataclass(PiperConfig, _get_section(raw, "piper")),
@@ -208,5 +223,6 @@ def load_config(path: Path) -> Config:
         vad=_load_dataclass(VADConfig, _get_section(raw, "vad")),
         hotkey=_load_dataclass(HotkeyConfig, _get_section(raw, "hotkey")),
         apps=_load_dataclass(AppMappings, _get_section(raw, "apps")),
+        parakeet=_load_dataclass(ParakeetConfig, _get_section(raw, "parakeet")),
         webrtc=_load_dataclass(WebRTCConfig, _get_section(raw, "webrtc")),
     )

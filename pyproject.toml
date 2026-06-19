@@ -30,6 +30,7 @@ dependencies = [
 #   uv pip install llama-cpp-python --only-binary llama-cpp-python \
 #       --find-links https://github.com/abetlen/llama-cpp-python/releases/expanded_assets/v0.3.9
 llm = ["llama-cpp-python"]
+parakeet = ["sherpa-onnx"]
 
 [tool.setuptools.packages.find]
 include = ["sentra*"]

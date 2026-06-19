@@ -17,13 +17,11 @@ from sentra.core.audit import AuditEvent, AuditLogger
 from sentra.core.config import Config
 from sentra.core.permissions import PermissionManager
 from sentra.core.state import RuntimeState
-from sentra.desktop.camera import CameraAnalyzer
-from sentra.desktop.tools import (
+from sentra.tools.camera import CameraAnalyzer
+from sentra.tools import (
     ToolResult,
-    close_app,
     confirm_close_app,
     detect_active_app,
-    detect_camera_presence_mood,
     focus_window,
     list_monitors,
     list_running_apps,

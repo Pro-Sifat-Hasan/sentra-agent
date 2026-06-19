@@ -40,17 +40,13 @@ class CameraAnalyzer:
             if len(faces) == 0:
                 return CameraPresence(False, "unknown", "No face detected.")
 
-            # Coarse mood hint: check for smiles inside the largest face.
             largest = max(faces, key=lambda f: f[2] * f[3])
             (x, y, w, h) = largest
             roi_gray = gray[y : y + h, x : x + w]
             smiles = self.smile_cascade.detectMultiScale(
                 roi_gray, scaleFactor=1.7, minNeighbors=20
             )
-            mood = "neutral"
-            if len(smiles) > 0:
-                mood = "positive"
-
+            mood = "positive" if len(smiles) > 0 else "neutral"
             return CameraPresence(True, mood, f"faces={len(faces)} smiles={len(smiles)}")
         finally:
             cap.release()

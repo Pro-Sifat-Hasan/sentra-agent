@@ -1,6 +1,6 @@
 from pipecat.runner.types import RunnerArguments
-from sentra.transport.pipecat.app import bot as sentra_bot
-from sentra.transport.pipecat.app import main
+from sentra.agent.pipeline import bot as sentra_bot
+from sentra.agent.pipeline import main
 
 
 async def bot(runner_args: RunnerArguments) -> None:
