@@ -79,12 +79,20 @@ That opens the Sentra menu. Move with the **arrow keys** and press **Enter** —
 no numbers to type:
 
 ```
-  SENTRA   desktop voice assistant    v0.1.0
-  ──────────────────────────────────────────────────────
-  AI         openai · gpt-4o-mini      ● ready
-  Listening  parakeet                  ● ready
-  Voice      en_US-amy-medium          ● ready
-  ──────────────────────────────────────────────────────
+╭──────────────────────────────────────────────────────╮
+│   ███████╗███████╗███╗   ██╗████████╗██████╗  █████╗  │
+│   ██╔════╝██╔════╝████╗  ██║╚══██╔══╝██╔══██╗██╔══██╗ │
+│   ███████╗█████╗  ██╔██╗ ██║   ██║   ██████╔╝███████║ │
+│   ╚════██║██╔══╝  ██║╚██╗██║   ██║   ██╔══██╗██╔══██║ │
+│   ███████║███████╗██║ ╚████║   ██║   ██║  ██║██║  ██║ │
+│   ╚══════╝╚══════╝╚═╝  ╚═══╝   ╚═╝   ╚═╝  ╚═╝╚═╝  ╚═╝ │
+│   Desktop Voice Assistant                             │
+╰────────────────────────── v0.1.0 ───────────────────╯
+╭───────────────────── Current setup ──────────────────╮
+│        AI  openai · gpt-4o-mini      ● ready          │
+│ Listening  parakeet                  ● ready          │
+│     Voice  en_US-amy-medium          ● ready          │
+╰──────────────────────────────────────────────────────╯
 
   › What would you like to do?  (↑/↓ then Enter)
   ❯ Start session

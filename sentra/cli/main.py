@@ -5,9 +5,21 @@ import sys
 from pathlib import Path
 
 from rich.console import Console
+from rich.panel import Panel
+from rich.table import Table
 from rich.text import Text
 
 console = Console()
+
+_BANNER = """\
+  ███████╗███████╗███╗   ██╗████████╗██████╗  █████╗
+  ██╔════╝██╔════╝████╗  ██║╚══██╔══╝██╔══██╗██╔══██╗
+  ███████╗█████╗  ██╔██╗ ██║   ██║   ██████╔╝███████║
+  ╚════██║██╔══╝  ██║╚██╗██║   ██║   ██╔══██╗██╔══██║
+  ███████║███████╗██║ ╚████║   ██║   ██║  ██║██║  ██║
+  ╚══════╝╚══════╝╚═╝  ╚═══╝   ╚═╝   ╚═╝  ╚═╝╚═╝  ╚═╝
+  Desktop Voice Assistant\
+"""
 
 # (value, label) — value drives dispatch, label is what the user sees.
 _MENU = [
@@ -42,14 +54,15 @@ def _force_utf8() -> None:
 
 def _print_header() -> None:
     console.clear()
-    console.print()
-    title = Text("  SENTRA", style="bold cyan")
-    title.append("   desktop voice assistant", style="dim")
-    title.append(f"    v{_version()}", style="dim")
-    console.print(title)
-    console.print(f"  [dim]{'─' * 54}[/dim]")
+    console.print(
+        Panel(
+            Text(_BANNER, style="bold cyan"),
+            subtitle=f"[dim]v{_version()}[/dim]",
+            border_style="cyan",
+            padding=(0, 2),
+        )
+    )
     _print_status()
-    console.print(f"  [dim]{'─' * 54}[/dim]")
 
 
 def _print_status() -> None:
@@ -58,9 +71,14 @@ def _print_status() -> None:
         summary = status_summary()
     except Exception:
         return
+    grid = Table.grid(padding=(0, 2))
+    grid.add_column(style="bold cyan", justify="right")
+    grid.add_column()
+    grid.add_column()
     for label, (value, ready) in summary.items():
         dot = "[green]● ready[/green]" if ready else "[yellow]○ not set up[/yellow]"
-        console.print(f"  {label:<11}[dim]{value:<26}[/dim]{dot}")
+        grid.add_row(label, value, dot)
+    console.print(Panel(grid, title="[dim]Current setup[/dim]", border_style="cyan", padding=(0, 1)))
 
 
 def _dispatch(action: str, config_path: Path) -> None:
