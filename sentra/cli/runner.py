@@ -1,4 +1,11 @@
-"""WebRTC runner — auto-starts the TTS backend, then launches pipecat's server."""
+"""WebRTC runner — starts the TTS backend and the voice agent as managed
+subprocesses, then shuts them down cleanly on Ctrl+C.
+
+Both the agent (pipecat/uvicorn) and the Piper TTS server run as child
+processes in their *own* process group, so a console Ctrl+C reaches only this
+launcher. We then terminate the children ourselves — no waiting on uvicorn's
+slow graceful shutdown, so nothing hangs and the TTS server never lingers.
+"""
 from __future__ import annotations
 
 import os
@@ -8,7 +15,7 @@ import threading
 import time
 import webbrowser
 from pathlib import Path
-from typing import Optional
+from typing import List, Optional
 from urllib.parse import urlparse
 
 import requests
@@ -19,51 +26,64 @@ console = Console()
 _HOST = "localhost"
 _PORT = 7860
 
+# Start children detached from this console's Ctrl+C so we control their
+# lifetime explicitly: a new process group on Windows, a new session on POSIX.
+if sys.platform == "win32":
+    _CREATIONFLAGS = subprocess.CREATE_NEW_PROCESS_GROUP
+    _START_NEW_SESSION = False
+else:
+    _CREATIONFLAGS = 0
+    _START_NEW_SESSION = True
+
 
 def launch_webrtc(config_path: Path) -> None:
-    """Start the Sentra WebRTC voice agent end-to-end.
-
-    Everything that used to be a manual terminal command now happens here:
-    the Piper TTS server is started in the background, the browser is opened,
-    and pipecat's runner takes over the event loop until Ctrl+C.
-    """
-    # Communicate paths to pipeline.py via env vars.
+    """Start the TTS backend + voice agent and run until Ctrl+C, then clean up."""
     os.environ["SENTRA_CONFIG_PATH"] = str(config_path)
     os.environ["SENTRA_LOGS_DIR"] = str(Path.home() / ".sentra" / "logs" / "audit.jsonl")
 
-    piper_proc = _ensure_piper_server(config_path)
-
-    # pipecat checks sys.modules["__main__"] for a `bot` attribute.
-    from sentra.agent.pipeline import bot as _bot
-    sys.modules["__main__"].bot = _bot  # type: ignore[attr-defined]
-
-    # Replace sys.argv so pipecat's argparse gets the right flags.
-    sys.argv = ["sentra", "-t", "webrtc", "--host", _HOST, "--port", str(_PORT)]
-
-    url = f"http://{_HOST}:{_PORT}/client"
-
-    def _open() -> None:
-        time.sleep(2)
-        webbrowser.open(url)
-
-    threading.Thread(target=_open, daemon=True).start()
-
-    console.print(
-        f"\n  [bold green]Sentra is starting a new session...[/bold green]\n"
-        f"  Web UI: [cyan]{url}[/cyan]\n"
-        f"  [dim]Your browser will open automatically. Start talking.[/dim]\n"
-        f"  [dim]Press Ctrl+C to end the session.[/dim]\n"
-    )
+    piper_proc: Optional[subprocess.Popen[bytes]] = None
+    agent_proc: Optional[subprocess.Popen[bytes]] = None
+    client_url = f"http://{_HOST}:{_PORT}/client"
 
     try:
-        from pipecat.runner.run import main as _runner_main
-        _runner_main()
+        piper_proc = _ensure_piper_server(config_path)
+        agent_proc = _start_agent()
+
+        console.print(
+            f"\n  [bold green]Sentra is starting a session...[/bold green]\n"
+            f"  Web UI: [cyan]{client_url}[/cyan]\n"
+            f"  [dim]Your browser will open automatically. Start talking.[/dim]\n"
+            f"  [dim]Press Ctrl+C to end the session.[/dim]\n"
+        )
+        _open_browser_when_ready(client_url)
+
+        # Poll instead of .wait() so Ctrl+C interrupts promptly on every platform.
+        while agent_proc.poll() is None:
+            time.sleep(0.3)
+    except KeyboardInterrupt:
+        console.print("\n  [dim]Ending session...[/dim]")
     finally:
+        _stop_process(agent_proc)
         _stop_process(piper_proc)
+        console.print("  [green]✓ Session ended.[/green] Everything was shut down.")
 
 
 # ---------------------------------------------------------------------------
-# Piper TTS server lifecycle
+# Agent (pipecat) subprocess
+# ---------------------------------------------------------------------------
+
+def _start_agent() -> subprocess.Popen[bytes]:
+    cmd: List[str] = [
+        sys.executable, "-m", "sentra.agent.pipeline",
+        "-t", "webrtc", "--host", _HOST, "--port", str(_PORT),
+    ]
+    return subprocess.Popen(
+        cmd, creationflags=_CREATIONFLAGS, start_new_session=_START_NEW_SESSION
+    )
+
+
+# ---------------------------------------------------------------------------
+# Piper TTS server subprocess
 # ---------------------------------------------------------------------------
 
 def _ensure_piper_server(config_path: Path) -> Optional[subprocess.Popen[bytes]]:
@@ -81,9 +101,8 @@ def _ensure_piper_server(config_path: Path) -> Optional[subprocess.Popen[bytes]]
     model = _find_voice_model(voice)
     if not model:
         console.print(
-            f"  [yellow]⚠ Piper voice '{voice}' not found.[/yellow] "
-            "Voice replies will be unavailable.\n"
-            "  [dim]Use the menu → Download models → Piper voice to fix this.[/dim]"
+            f"  [yellow]⚠ Voice '{voice}' not found.[/yellow] Voice replies will be unavailable.\n"
+            "  [dim]Use Download models to fix this.[/dim]"
         )
         return None
 
@@ -94,6 +113,8 @@ def _ensure_piper_server(config_path: Path) -> Optional[subprocess.Popen[bytes]]
             [sys.executable, "-m", "piper.http_server", "--model", str(model), "--port", str(port)],
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
+            creationflags=_CREATIONFLAGS,
+            start_new_session=_START_NEW_SESSION,
         )
     except Exception as exc:
         console.print(f"  [yellow]⚠ Could not start TTS server: {exc}[/yellow]")
@@ -104,6 +125,17 @@ def _ensure_piper_server(config_path: Path) -> Optional[subprocess.Popen[bytes]]
     else:
         console.print("  [yellow]⚠ TTS server did not respond in time.[/yellow]")
     return proc
+
+
+# ---------------------------------------------------------------------------
+# Helpers
+# ---------------------------------------------------------------------------
+
+def _open_browser_when_ready(client_url: str) -> None:
+    def _worker() -> None:
+        if _wait_until_up(client_url, timeout=30.0):
+            webbrowser.open(client_url)
+    threading.Thread(target=_worker, daemon=True).start()
 
 
 def _find_voice_model(voice: str) -> Optional[Path]:
@@ -129,7 +161,8 @@ def _wait_until_up(url: str, timeout: float) -> bool:
 
 
 def _stop_process(proc: Optional[subprocess.Popen[bytes]]) -> None:
-    if proc is None:
+    """Terminate a child quickly, escalating to kill if it doesn't go down."""
+    if proc is None or proc.poll() is not None:
         return
     try:
         proc.terminate()
@@ -137,5 +170,6 @@ def _stop_process(proc: Optional[subprocess.Popen[bytes]]) -> None:
     except Exception:
         try:
             proc.kill()
+            proc.wait(timeout=3)
         except Exception:
             pass

@@ -698,3 +698,10 @@ def main() -> None:
     from pipecat.runner.run import main as runner_main
 
     runner_main()
+
+
+# Allows `python -m sentra.agent.pipeline -t webrtc ...` — pipecat discovers the
+# module-level `bot` via sys.modules["__main__"]. The CLI runner uses this so the
+# voice session lives in its own process and can be shut down cleanly.
+if __name__ == "__main__":
+    main()
