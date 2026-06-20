@@ -2,6 +2,10 @@
 
 Thin wrappers over questionary so every screen looks the same and Ctrl+C is
 handled gracefully (the prompts return ``None`` instead of raising).
+
+Choices are ``(value, label)`` or ``(value, label, description)`` tuples: the
+``value`` is returned, the ``label`` is shown, and the optional ``description``
+is printed dimmed on the right.
 """
 from __future__ import annotations
 
@@ -10,30 +14,50 @@ from typing import List, Optional, Sequence, Tuple
 import questionary
 from questionary import Choice, Style
 
-# A calm, single-accent theme (cyan) — no loud colours, no clutter.
+# A colourful single-accent theme: cyan question, a filled pointer, and a bold
+# blue bar across the highlighted row so the current choice reads like a button.
 _STYLE = Style(
     [
         ("qmark", "fg:#4ea1ff bold"),
-        ("question", "bold"),
+        ("question", "fg:#4ea1ff bold"),
         ("pointer", "fg:#4ea1ff bold"),
-        ("highlighted", "fg:#4ea1ff bold"),
-        ("selected", "fg:#4ea1ff"),
+        ("highlighted", "fg:#ffffff bg:#2563eb bold"),
+        ("selected", "fg:#4ea1ff bold"),
         ("answer", "fg:#4ea1ff bold"),
+        ("description", "fg:#8a8a8a"),
         ("instruction", "fg:#6c6c6c"),
         ("disabled", "fg:#6c6c6c italic"),
     ]
 )
 
-_POINTER = "›"
+_POINTER = "❯"
+
+Item = Tuple[str, ...]  # (value, label) or (value, label, description)
+
+
+def _build_choices(choices: Sequence[Item]) -> List[Choice]:
+    """Turn (value, label, description?) tuples into aligned, coloured choices."""
+    labels = [c[1] for c in choices]
+    width = (max((len(label) for label in labels), default=0)) + 4
+    items: List[Choice] = []
+    for entry in choices:
+        value, label = entry[0], entry[1]
+        description = entry[2] if len(entry) > 2 else ""
+        if description:
+            title = [("", f"{label:<{width}}"), ("class:description", description)]
+        else:
+            title = label  # type: ignore[assignment]
+        items.append(Choice(title=title, value=value))
+    return items
 
 
 def select(
     message: str,
-    choices: Sequence[Tuple[str, str]],
+    choices: Sequence[Item],
     default: Optional[str] = None,
 ) -> Optional[str]:
-    """Arrow-key single-select. *choices* are (label, value); returns the value."""
-    items: List[Choice] = [Choice(title=label, value=value) for label, value in choices]
+    """Arrow-key single-select; returns the chosen value (or None if cancelled)."""
+    items = _build_choices(choices)
     default_choice = next((c for c in items if c.value == default), None)
     return questionary.select(
         message,

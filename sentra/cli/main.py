@@ -21,17 +21,17 @@ _BANNER = """\
   Desktop Voice Assistant\
 """
 
-# (value, label) — value drives dispatch, label is what the user sees.
+# (value, label, description) — value drives dispatch, label + description show.
 _MENU = [
-    ("start", "Start session"),
-    ("wizard", "Setup wizard"),
-    ("ai", "Configure AI"),
-    ("listening", "Configure listening"),
-    ("voice", "Configure voice"),
-    ("download", "Download models"),
-    ("doctor", "Doctor — health check"),
-    ("reset", "Reset settings"),
-    ("exit", "Exit"),
+    ("start", "Start session", "Talk to Sentra now"),
+    ("wizard", "Setup wizard", "Set everything up, guided"),
+    ("ai", "Configure AI", "How Sentra thinks"),
+    ("listening", "Configure listening", "How Sentra hears you"),
+    ("voice", "Configure voice", "How Sentra sounds"),
+    ("download", "Download models", "Get the offline models"),
+    ("doctor", "Doctor", "Check it's all ready"),
+    ("reset", "Reset settings", "Back to defaults"),
+    ("exit", "Exit", "Quit Sentra"),
 ]
 
 
@@ -138,7 +138,15 @@ def main() -> None:
     while True:
         _print_header()
         console.print()
-        action = ui.select("What would you like to do?", _MENU, default="start")
+        console.print(
+            Panel(
+                "[bold cyan]What would you like to do?[/bold cyan]",
+                border_style="cyan",
+                padding=(0, 2),
+                expand=False,
+            )
+        )
+        action = ui.select("", _MENU, default="start")
 
         if action in (None, "exit"):
             console.print("\n  [dim]Goodbye.[/dim]\n")

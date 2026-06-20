@@ -94,17 +94,23 @@ no numbers to type:
 │     Voice  en_US-amy-medium          ● ready          │
 ╰──────────────────────────────────────────────────────╯
 
-  › What would you like to do?  (↑/↓ then Enter)
-  ❯ Start session
-    Setup wizard
-    Configure AI
-    Configure listening
-    Configure voice
-    Download models
-    Doctor — health check
-    Reset settings
-    Exit
+╭──────────────────────────────╮
+│  What would you like to do?  │
+╰──────────────────────────────╯
+❯  (↑/↓ then Enter)
+ ❯ Start session          Talk to Sentra now
+   Setup wizard           Set everything up, guided
+   Configure AI           How Sentra thinks
+   Configure listening    How Sentra hears you
+   Configure voice        How Sentra sounds
+   Download models        Get the offline models
+   Doctor                 Check it's all ready
+   Reset settings         Back to defaults
+   Exit                   Quit Sentra
 ```
+
+The highlighted row shows as a coloured bar, and each option has a short note
+on the right.
 
 On first launch the **Setup wizard** runs automatically. Walk through it once,
 then choose **Start session** — Sentra gets everything ready, opens your browser,
