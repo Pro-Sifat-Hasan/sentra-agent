@@ -35,14 +35,11 @@ from sentra.core.audit import AuditEvent, AuditLogger
 
 
 def _resolve_config_path() -> Path:
-    """Config path: $SENTRA_CONFIG_PATH > ~/.sentra/config.yaml > ./config.yaml"""
+    """Config path: $SENTRA_CONFIG_PATH override, else the ~/.sentra JSON store."""
+    from sentra.core.config import CONFIG_PATH
+
     env = os.environ.get("SENTRA_CONFIG_PATH")
-    if env:
-        return Path(env)
-    user_cfg = Path.home() / ".sentra" / "config.yaml"
-    if user_cfg.exists():
-        return user_cfg
-    return Path("config.yaml")
+    return Path(env) if env else CONFIG_PATH
 
 
 def _resolve_log_file() -> Path:
@@ -81,6 +78,17 @@ from sentra.agent.handlers import (
     tool_open_path,
     tool_type_text,
     tool_capture_screen,
+    tool_window_action,
+    tool_read_file,
+    tool_write_file,
+    tool_list_directory,
+    tool_get_clipboard,
+    tool_set_clipboard,
+    tool_media_control,
+    tool_set_volume,
+    tool_get_datetime,
+    tool_wait,
+    tool_run_command,
 )
 
 ToolHandler = Callable[[FunctionCallParams], Awaitable[None]]
@@ -156,8 +164,10 @@ Take initiative when appropriate. If a better, faster, or safer approach exists,
 
 Always be honest about your capabilities and limitations. Do not fabricate observations, actions, or results. Verify important changes whenever possible and inform Sir clearly about what was done and what still requires attention.
 
+When Sir asks for the time or date, use get_datetime. To copy or paste, use get_clipboard and set_clipboard. To control music or videos, use media_control and set_volume. To read or save files, use read_file, write_file, and list_directory. write_file and run_command are sensitive and require confirmation before they run. Use run_command only for legitimate, clearly requested tasks, and explain what it will do first.
+
 Available tools:
-open_app, focus_window, close_app, confirm_action, type_text, open_url, open_path, search_web, list_monitors, capture_screen, move_mouse, click_mouse, scroll_mouse, key_combo, press_key, select_all, delete_selection, replace_text, start_timer, list_running_apps, detect_active_app, detect_camera_presence_mood, set_mode.
+open_app, focus_window, close_app, confirm_action, type_text, open_url, open_path, search_web, list_monitors, capture_screen, move_mouse, click_mouse, scroll_mouse, key_combo, press_key, select_all, delete_selection, replace_text, start_timer, list_running_apps, detect_active_app, detect_camera_presence_mood, set_mode, window_action, read_file, write_file, list_directory, get_clipboard, set_clipboard, media_control, set_volume, get_datetime, wait, run_command.
 """
 
 
@@ -340,6 +350,82 @@ def _build_function_schemas() -> Dict[str, FunctionSchema]:
             properties={"mode": {"type": "string"}},
             required=["mode"],
         ),
+        "window_action": FunctionSchema(
+            name="window_action",
+            description="Minimize, maximize, or restore a window (active one by default).",
+            properties={
+                "action": {"type": "string", "enum": ["minimize", "maximize", "restore"]},
+                "window_name": {"type": "string"},
+            },
+            required=["action"],
+        ),
+        "read_file": FunctionSchema(
+            name="read_file",
+            description="Read the text contents of a local file.",
+            properties={"path": {"type": "string"}},
+            required=["path"],
+        ),
+        "write_file": FunctionSchema(
+            name="write_file",
+            description="Write text to a local file. Requires confirmation.",
+            properties={
+                "path": {"type": "string"},
+                "content": {"type": "string"},
+                "append": {"type": "boolean"},
+            },
+            required=["path", "content"],
+        ),
+        "list_directory": FunctionSchema(
+            name="list_directory",
+            description="List the files and folders inside a directory.",
+            properties={"path": {"type": "string"}},
+            required=[],
+        ),
+        "get_clipboard": FunctionSchema(
+            name="get_clipboard",
+            description="Read the current text on the clipboard.",
+            properties={},
+            required=[],
+        ),
+        "set_clipboard": FunctionSchema(
+            name="set_clipboard",
+            description="Copy text onto the clipboard.",
+            properties={"text": {"type": "string"}},
+            required=["text"],
+        ),
+        "media_control": FunctionSchema(
+            name="media_control",
+            description="Control media playback: play, pause, next, previous, stop.",
+            properties={"action": {"type": "string"}},
+            required=["action"],
+        ),
+        "set_volume": FunctionSchema(
+            name="set_volume",
+            description="Adjust system volume: up, down, or mute.",
+            properties={
+                "action": {"type": "string", "enum": ["up", "down", "mute"]},
+                "steps": {"type": "integer"},
+            },
+            required=["action"],
+        ),
+        "get_datetime": FunctionSchema(
+            name="get_datetime",
+            description="Get the current local date and time.",
+            properties={},
+            required=[],
+        ),
+        "wait": FunctionSchema(
+            name="wait",
+            description="Pause for a number of seconds (max 30).",
+            properties={"seconds": {"type": "number"}},
+            required=["seconds"],
+        ),
+        "run_command": FunctionSchema(
+            name="run_command",
+            description="Run a shell command and capture output. Requires confirmation.",
+            properties={"command": {"type": "string"}, "timeout": {"type": "number"}},
+            required=["command"],
+        ),
     }
 
 
@@ -375,6 +461,17 @@ def _register_tools(llm: OpenAILLMService, ctx: ToolContext) -> None:
         "detect_active_app": tool_detect_active_app,
         "detect_camera_presence_mood": tool_detect_camera_presence_mood,
         "set_mode": tool_set_mode,
+        "window_action": tool_window_action,
+        "read_file": tool_read_file,
+        "write_file": tool_write_file,
+        "list_directory": tool_list_directory,
+        "get_clipboard": tool_get_clipboard,
+        "set_clipboard": tool_set_clipboard,
+        "media_control": tool_media_control,
+        "set_volume": tool_set_volume,
+        "get_datetime": tool_get_datetime,
+        "wait": tool_wait,
+        "run_command": tool_run_command,
     }
     for name, tool in tools.items():
         registrar.register_function(name, bind_tool(tool))

@@ -1,10 +1,9 @@
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+import json
+from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Type, TypeVar, cast
-
-import yaml
 
 
 @dataclass
@@ -125,6 +124,8 @@ class PermissionsConfig:
     require_confirmation_tools: List[str] = field(
         default_factory=lambda: [
             "close_app",
+            "run_command",
+            "write_file",
             "run_script",
             "delete_file",
             "change_system_setting",
@@ -146,9 +147,25 @@ class VADConfig:
     user_turn_stop_timeout: float = 1.0
 
 
+def _default_app_mappings() -> Dict[str, Dict[str, Any]]:
+    return {
+        "chrome": {
+            "command": "C:/Program Files/Google/Chrome/Application/chrome.exe",
+            "args": [],
+        },
+        "edge": {
+            "command": "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe",
+            "args": [],
+        },
+        "notepad": {"command": "notepad.exe", "args": []},
+        "calculator": {"command": "calc.exe", "args": []},
+        "explorer": {"command": "explorer.exe", "args": []},
+    }
+
+
 @dataclass
 class AppMappings:
-    open_app: Dict[str, Dict[str, Any]] = field(default_factory=lambda: cast(Dict[str, Dict[str, Any]], {}))
+    open_app: Dict[str, Dict[str, Any]] = field(default_factory=_default_app_mappings)
     aliases: Dict[str, str] = field(default_factory=lambda: cast(Dict[str, str], {}))
 
 
@@ -188,22 +205,48 @@ class Config:
     webrtc: WebRTCConfig = field(default_factory=WebRTCConfig)
 
 
+# ---------------------------------------------------------------------------
+# Storage location — a single auto-managed JSON store under ~/.sentra/.
+# Users never edit this file directly; the CLI is the only writer.
+# ---------------------------------------------------------------------------
+
+SENTRA_DIR = Path.home() / ".sentra"
+CONFIG_PATH = SENTRA_DIR / "config.json"
+
+
 T = TypeVar("T")
 
+
 def _load_dataclass(cls: Type[T], data: Dict[str, Any]) -> T:
-    return cls(**data) if data else cls()
+    """Build *cls* from *data*, ignoring unknown keys so old/new stores stay compatible."""
+    if not data:
+        return cls()
+    known = {f.name for f in fields(cast(Any, cls))}
+    filtered = {k: v for k, v in data.items() if k in known}
+    return cls(**filtered)
 
 
 def _get_section(raw: Dict[str, Any], key: str) -> Dict[str, Any]:
-    return cast(Dict[str, Any], raw.get(key, {}))
+    section = raw.get(key, {})
+    return cast(Dict[str, Any], section) if isinstance(section, dict) else {}
 
 
-def load_config(path: Path) -> Config:
+def save_config(config: Config, path: Path = CONFIG_PATH) -> None:
+    """Serialize the config to its JSON store, creating parent dirs as needed."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("w", encoding="utf-8") as f:
+        json.dump(asdict(config), f, indent=2, ensure_ascii=False)
+
+
+def load_config(path: Path = CONFIG_PATH) -> Config:
     if not path.exists():
         return Config()
 
-    with path.open("r", encoding="utf-8") as f:
-        raw = cast(Dict[str, Any], yaml.safe_load(f) or {})
+    try:
+        with path.open("r", encoding="utf-8") as f:
+            raw = cast(Dict[str, Any], json.load(f) or {})
+    except (json.JSONDecodeError, OSError):
+        return Config()
 
     return Config(
         audio=_load_dataclass(AudioConfig, _get_section(raw, "audio")),

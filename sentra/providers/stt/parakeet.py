@@ -49,11 +49,7 @@ class ParakeetSTTService(SegmentedSTTService):
         if not model_path.exists():
             raise FileNotFoundError(
                 f"Parakeet model not found at {model_path}. "
-                f"Download it with:\n"
-                f"  wget https://github.com/k2-fsa/sherpa-onnx/releases/download/"
-                f"asr-models/sherpa-onnx-nemo-parakeet_tdt_ctc_110m-en-36000-int8.tar.bz2\n"
-                f"  tar xvf sherpa-onnx-nemo-parakeet_tdt_ctc_110m-en-36000-int8.tar.bz2\n"
-                f"Then set parakeet.model_dir in config.yaml."
+                "Download it from the Sentra CLI: Download models → Parakeet STT model."
             )
 
         self._recognizer = sherpa_onnx.OfflineRecognizer.from_nemo_ctc(

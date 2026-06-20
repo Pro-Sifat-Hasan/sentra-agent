@@ -70,11 +70,11 @@ def open_app(config: Config, args: Dict[str, Any]) -> ToolResult:
 
     resolved = _resolve_app_key(config, app_name)
     if not resolved:
-        return ToolResult(False, f"No app mapping found for '{app_name}'. Configure it in config.yaml.")
+        return ToolResult(False, f"No app mapping found for '{app_name}'. Add it via the Sentra CLI settings.")
 
     mapping = config.apps.open_app.get(resolved)
     if not mapping:
-        return ToolResult(False, f"No app mapping found for '{app_name}'. Configure it in config.yaml.")
+        return ToolResult(False, f"No app mapping found for '{app_name}'. Add it via the Sentra CLI settings.")
 
     command = mapping.get("command")
     if not command:
@@ -169,6 +169,48 @@ def focus_window(args: Dict[str, Any]) -> ToolResult:
 
     user32.SetForegroundWindow(handles[0])
     return ToolResult(True, f"Focused window with '{target}'.")
+
+
+# ShowWindow commands: minimize / maximize / restore.
+_SHOW_WINDOW_CMDS: Dict[str, int] = {"minimize": 6, "maximize": 3, "restore": 9}
+
+
+def window_action(args: Dict[str, Any]) -> ToolResult:
+    """Minimize, maximize, or restore a window (the active one by default)."""
+    action = (args.get("action") or "").strip().lower()
+    cmd = _SHOW_WINDOW_CMDS.get(action)
+    if cmd is None:
+        return ToolResult(False, "Action must be 'minimize', 'maximize', or 'restore'.")
+
+    user32 = ctypes.windll.user32
+    target = (args.get("window_name") or "").strip().lower()
+    hwnd = 0
+
+    if target:
+        handles: List[int] = []
+
+        def enum_handler(handle: int, _: int) -> bool:
+            if user32.IsWindowVisible(handle):
+                length = user32.GetWindowTextLengthW(handle)
+                if length > 0:
+                    buffer = ctypes.create_unicode_buffer(length + 1)
+                    user32.GetWindowTextW(handle, buffer, length + 1)
+                    if target in buffer.value.lower():
+                        handles.append(int(handle))
+            return True
+
+        enum_proc = ctypes.WINFUNCTYPE(ctypes.c_bool, ctypes.c_int, ctypes.c_int)(enum_handler)
+        user32.EnumWindows(enum_proc, 0)
+        if not handles:
+            return ToolResult(False, f"No window matching '{target}'.")
+        hwnd = handles[0]
+    else:
+        hwnd = user32.GetForegroundWindow()
+        if hwnd == 0:
+            return ToolResult(False, "No active window detected.")
+
+    user32.ShowWindow(hwnd, cmd)
+    return ToolResult(True, f"Window {action} done.", data={"action": action})
 
 
 def detect_active_app(_: Dict[str, Any]) -> ToolResult:

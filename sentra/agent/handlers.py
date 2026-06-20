@@ -23,14 +23,22 @@ from sentra.tools import (
     confirm_close_app,
     detect_active_app,
     focus_window,
+    get_clipboard,
+    get_datetime,
+    list_directory,
     list_monitors,
     list_running_apps,
+    media_control,
     move_mouse,
     click_mouse,
+    read_file,
+    run_command,
     scroll_mouse,
     key_combo,
     press_key,
     select_all,
+    set_clipboard,
+    set_volume,
     delete_selection,
     replace_text,
     open_app,
@@ -40,6 +48,9 @@ from sentra.tools import (
     start_timer,
     open_path,
     type_text,
+    wait,
+    window_action,
+    write_file,
     capture_screen,
 )
 
@@ -144,16 +155,14 @@ async def tool_confirm_action(params: FunctionCallParams, ctx: ToolContext) -> N
 
     if pending.tool_name == "close_app":
         result = confirm_close_app(pending.args)
-        await _dispatch("confirm_action", result, params, ctx, extra={"action_id": action_id})
-        return
+    elif pending.tool_name == "write_file":
+        result = write_file(pending.args)
+    elif pending.tool_name == "run_command":
+        result = run_command(pending.args)
+    else:
+        result = ToolResult(False, f"Unsupported pending action: {pending.tool_name}")
 
-    await _dispatch(
-        "confirm_action",
-        ToolResult(False, f"Unsupported pending action: {pending.tool_name}"),
-        params,
-        ctx,
-        extra={"action_id": action_id},
-    )
+    await _dispatch("confirm_action", result, params, ctx, extra={"action_id": action_id})
 
 
 async def tool_type_text(params: FunctionCallParams, ctx: ToolContext) -> None:
@@ -303,3 +312,87 @@ async def tool_set_mode(params: FunctionCallParams, ctx: ToolContext) -> None:
     mode = params.arguments.get("mode", "normal")
     ctx.state.mode = mode
     await _dispatch("set_mode", ToolResult(True, f"Mode set to {mode}."), params, ctx)
+
+
+# ---------------------------------------------------------------------------
+# Confirmation-gated helper — re-used by destructive tools.
+# ---------------------------------------------------------------------------
+
+async def _confirm_or_run(
+    name: str,
+    args: Dict[str, Any],
+    runner: Any,
+    summary: str,
+    params: FunctionCallParams,
+    ctx: ToolContext,
+) -> None:
+    if ctx.permissions.requires_confirmation(name):
+        pending = ctx.permissions.create_pending(name, args)
+        result = ToolResult(
+            True,
+            summary,
+            data={"action_id": pending.action_id},
+            requires_confirmation=True,
+        )
+        await _dispatch(name, result, params, ctx, extra={"requires_confirmation": True})
+        return
+    await _dispatch(name, runner(args), params, ctx)
+
+
+async def tool_window_action(params: FunctionCallParams, ctx: ToolContext) -> None:
+    await _dispatch("window_action", window_action(dict(params.arguments)), params, ctx)
+
+
+async def tool_read_file(params: FunctionCallParams, ctx: ToolContext) -> None:
+    await _dispatch("read_file", read_file({"path": params.arguments.get("path", "")}), params, ctx)
+
+
+async def tool_write_file(params: FunctionCallParams, ctx: ToolContext) -> None:
+    args = {
+        "path": params.arguments.get("path", ""),
+        "content": params.arguments.get("content", ""),
+        "append": params.arguments.get("append", False),
+    }
+    await _confirm_or_run(
+        "write_file", args, write_file,
+        f"Confirmation required to write {args['path']}.", params, ctx,
+    )
+
+
+async def tool_list_directory(params: FunctionCallParams, ctx: ToolContext) -> None:
+    await _dispatch("list_directory", list_directory({"path": params.arguments.get("path", "~")}), params, ctx)
+
+
+async def tool_get_clipboard(params: FunctionCallParams, ctx: ToolContext) -> None:
+    await _dispatch("get_clipboard", get_clipboard({}), params, ctx)
+
+
+async def tool_set_clipboard(params: FunctionCallParams, ctx: ToolContext) -> None:
+    await _dispatch("set_clipboard", set_clipboard({"text": params.arguments.get("text", "")}), params, ctx)
+
+
+async def tool_media_control(params: FunctionCallParams, ctx: ToolContext) -> None:
+    await _dispatch("media_control", media_control({"action": params.arguments.get("action", "")}), params, ctx)
+
+
+async def tool_set_volume(params: FunctionCallParams, ctx: ToolContext) -> None:
+    await _dispatch("set_volume", set_volume(dict(params.arguments)), params, ctx)
+
+
+async def tool_get_datetime(params: FunctionCallParams, ctx: ToolContext) -> None:
+    await _dispatch("get_datetime", get_datetime({}), params, ctx)
+
+
+async def tool_wait(params: FunctionCallParams, ctx: ToolContext) -> None:
+    await _dispatch("wait", wait({"seconds": params.arguments.get("seconds", 0)}), params, ctx)
+
+
+async def tool_run_command(params: FunctionCallParams, ctx: ToolContext) -> None:
+    args = {
+        "command": params.arguments.get("command", ""),
+        "timeout": params.arguments.get("timeout", 30),
+    }
+    await _confirm_or_run(
+        "run_command", args, run_command,
+        f"Confirmation required to run: {args['command']}", params, ctx,
+    )

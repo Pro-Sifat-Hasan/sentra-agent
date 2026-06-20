@@ -72,7 +72,7 @@ class LlamaCppLLMProvider(LLMProvider):
             ) from exc
 
         if not config.llama_cpp_model_path:
-            raise RuntimeError("llama_cpp_model_path must be set in config.yaml.")
+            raise RuntimeError("Local model path not set. Set it in the Sentra CLI: Configure LLM.")
 
         Llama = getattr(llama_cpp, "Llama")
         self._llm = Llama(model_path=config.llama_cpp_model_path)

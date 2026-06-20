@@ -31,7 +31,7 @@ class PiperTTSProvider(TTSProvider):
 
     def synthesize_to_file(self, text: str) -> Path:
         if not self._config.model_path:
-            raise RuntimeError("Piper model_path not set in config.yaml.")
+            raise RuntimeError("Piper voice not configured. Set it in the Sentra CLI: Configure TTS.")
 
         temp_dir = Path(tempfile.mkdtemp(prefix="sentra_tts_"))
         output_path = temp_dir / "output.wav"
