@@ -500,6 +500,59 @@ def _stt_language(language: str | None) -> Language:
         return Language[normalized]
 
 
+def _build_whisper_stt(config: Config) -> WhisperSTTService:
+    return WhisperSTTService(
+        model=config.whisper.model_size,
+        device=config.whisper.device,
+        compute_type=config.whisper.compute_type,
+        language=_stt_language(config.whisper.language),
+        no_speech_prob=config.whisper.no_speech_prob,
+    )
+
+
+def _build_stt(config: Config, audit: AuditLogger) -> Any:
+    """Build the configured STT service, falling back to Whisper on any failure.
+
+    A missing engine or model must never leave the agent silent — if the chosen
+    provider can't start, we log it and use local Whisper so speech still works.
+    """
+    provider = config.stt.provider.lower().strip()
+    try:
+        if provider == "deepgram":
+            from pipecat.services.deepgram.stt import DeepgramSTTService
+
+            deepgram = import_module("deepgram")
+            live_options = getattr(deepgram, "LiveOptions")
+            options: Any = live_options(
+                model=config.deepgram.model,
+                language=config.deepgram.language,
+                interim_results=config.deepgram.interim_results,
+                punctuate=config.deepgram.punctuate,
+                smart_format=config.deepgram.smart_format,
+                profanity_filter=config.deepgram.profanity_filter,
+                endpointing=config.deepgram.endpointing,
+            )
+            if not config.deepgram.api_key or config.deepgram.api_key.startswith("<"):
+                raise RuntimeError("Deepgram API key is not set.")
+            return DeepgramSTTService(api_key=config.deepgram.api_key, options=options)
+
+        if provider == "parakeet":
+            from sentra.providers.stt.parakeet import ParakeetSTTService
+            return ParakeetSTTService(config.parakeet)
+
+        return _build_whisper_stt(config)
+    except Exception as exc:
+        if provider != "whisper":
+            logging.warning("STT provider %r failed (%s); falling back to Whisper.", provider, exc)
+            audit.log(AuditEvent(
+                event_type="stt_fallback",
+                message=f"STT '{provider}' unavailable; using Whisper.",
+                data={"error": str(exc)},
+            ))
+            return _build_whisper_stt(config)
+        raise
+
+
 async def run_bot(transport: SmallWebRTCTransport, config: Config) -> None:
     audit = AuditLogger(_resolve_log_file())
     audit.log(AuditEvent(event_type="startup", message="Pipecat assistant starting."))
@@ -531,37 +584,7 @@ async def run_bot(transport: SmallWebRTCTransport, config: Config) -> None:
 
     _ensure_ctranslate2_rocm_dirs()
 
-    stt_provider = config.stt.provider.lower().strip()
-    if stt_provider == "deepgram":
-        from pipecat.services.deepgram.stt import DeepgramSTTService
-
-        deepgram = import_module("deepgram")
-        live_options = getattr(deepgram, "LiveOptions")
-        endpointing = config.deepgram.endpointing
-        options: Any = live_options(
-            model=config.deepgram.model,
-            language=config.deepgram.language,
-            interim_results=config.deepgram.interim_results,
-            punctuate=config.deepgram.punctuate,
-            smart_format=config.deepgram.smart_format,
-            profanity_filter=config.deepgram.profanity_filter,
-            endpointing=endpointing,
-        )
-        stt = DeepgramSTTService(
-            api_key=config.deepgram.api_key,
-            options=options,
-        )
-    elif stt_provider == "parakeet":
-        from sentra.providers.stt.parakeet import ParakeetSTTService
-        stt = ParakeetSTTService(config.parakeet)
-    else:
-        stt = WhisperSTTService(
-            model=config.whisper.model_size,
-            device=config.whisper.device,
-            compute_type=config.whisper.compute_type,
-            language=_stt_language(config.whisper.language),
-            no_speech_prob=config.whisper.no_speech_prob,
-        )
+    stt = _build_stt(config, audit)
 
     llm = OpenAILLMService(
         api_key=api_key,

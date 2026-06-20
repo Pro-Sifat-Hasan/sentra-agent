@@ -8,6 +8,8 @@ version = "0.1.0"
 requires-python = ">=3.11"
 dependencies = [
     "rich",
+    "questionary",
+    "sherpa-onnx",
     "pipecat-ai[runner,webrtc,openai,whisper,deepgram]",
     "opencv-python",
     "psutil",

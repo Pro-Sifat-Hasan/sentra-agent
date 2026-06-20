@@ -75,24 +75,33 @@ pip install sentra
 sentra
 ```
 
-That opens the Sentra menu:
+That opens the Sentra menu. Move with the **arrow keys** and press **Enter** —
+no numbers to type:
 
 ```
-  [1] 🎙️  Start / New session   launch a fresh voice conversation
-  [2] 🧙  Setup Wizard          configure everything, step by step
-  [3] 🧠  Configure AI          choose how smart/fast replies should be
-  [4] 👂  Configure Listening   choose how Sentra hears you
-  [5] 🗣️  Configure Voice       choose how Sentra sounds
-  [6] ⬇️  Download models       grab the offline voice/listening models
-  [7] 🩺  Doctor                check that everything is ready
-  [8] ♻️  Reset settings        start fresh
-  [0] ✖   Exit
+  SENTRA   desktop voice assistant    v0.1.0
+  ──────────────────────────────────────────────────────
+  AI         openai · gpt-4o-mini      ● ready
+  Listening  parakeet                  ● ready
+  Voice      en_US-amy-medium          ● ready
+  ──────────────────────────────────────────────────────
+
+  › What would you like to do?  (↑/↓ then Enter)
+  ❯ Start session
+    Setup wizard
+    Configure AI
+    Configure listening
+    Configure voice
+    Download models
+    Doctor — health check
+    Reset settings
+    Exit
 ```
 
-On first launch the **Setup Wizard** runs automatically. Walk through it once,
-then choose **Start / New session** — Sentra gets everything ready, opens your
-browser, and you start talking. The top of the menu always shows a live status
-panel so you can see what's ready at a glance.
+On first launch the **Setup wizard** runs automatically. Walk through it once,
+then choose **Start session** — Sentra gets everything ready, opens your browser,
+and you start talking. The header always shows a live status panel so you can see
+what's ready at a glance.
 
 > **Running from the source code instead?** `uv sync` then `uv run sentra`.
 
