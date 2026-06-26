@@ -30,7 +30,7 @@ _STYLE = Style(
     ]
 )
 
-_POINTER = "❯"
+_POINTER = "●"
 
 Item = Tuple[str, ...]  # (value, label) or (value, label, description)
 
